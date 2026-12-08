@@ -585,21 +585,14 @@ func cmdRelay(args []string) error {
 		addr = "127.0.0.1:8765"
 	}
 	log := slog.New(slog.NewJSONHandler(os.Stderr, nil))
-	var allowed []string
-	if f["rooms"] != "" {
-		b, err := os.ReadFile(f["rooms"])
-		if err != nil {
-			return err
-		}
-		allowed = []string{}
-		for _, line := range strings.Split(string(b), "\n") {
-			if id := strings.TrimSpace(line); id != "" && !strings.HasPrefix(id, "#") {
-				allowed = append(allowed, id)
-			}
-		}
+	allowed, err := allowedRooms(f["rooms"])
+	if err != nil {
+		return err
+	}
+	if allowed != nil {
 		log.Info("relay accepts minted rooms only", "count", len(allowed))
 	} else {
-		log.Warn("relay accepts any room id (no --rooms file)")
+		log.Warn("relay accepts any room id (no --rooms file or ROOM_IDS)")
 	}
 	rel := relay.New(log, allowed)
 	if v, given := f["max-per-room"]; given {
@@ -622,6 +615,36 @@ func cmdRelay(args []string) error {
 		return err
 	}
 	return nil
+}
+
+// allowedRooms reads the room ids a relay accepts: from the --rooms file, or
+// else from ROOM_IDS, for hosts that take settings and not files. nil means any.
+// ROOM_IDS set but empty is a mistake, not an open relay.
+func allowedRooms(file string) ([]string, error) {
+	var text string
+	if file != "" {
+		b, err := os.ReadFile(file)
+		if err != nil {
+			return nil, err
+		}
+		text = string(b)
+	} else {
+		v, set := os.LookupEnv("ROOM_IDS")
+		if !set {
+			return nil, nil
+		}
+		text = strings.ReplaceAll(v, ",", "\n")
+	}
+	allowed := []string{}
+	for _, line := range strings.Split(text, "\n") {
+		if id := strings.TrimSpace(line); id != "" && !strings.HasPrefix(id, "#") {
+			allowed = append(allowed, id)
+		}
+	}
+	if file == "" && len(allowed) == 0 {
+		return nil, errors.New("ROOM_IDS holds no room ids. Make some with room mint, or unset it to accept any room")
+	}
+	return allowed, nil
 }
 
 func cmdMint(args []string) error {

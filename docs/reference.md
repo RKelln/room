@@ -91,6 +91,7 @@ It **retires** (stops, removes its instructions and guide, stays stopped; your f
 |---|---|
 | `ROOM_HOME` | state folder, default `~/.room` |
 | `ROOM_RELAY` | relay address for `join` |
+| `ROOM_IDS` | room ids `room relay` accepts, when there is no `--rooms` file |
 | `ROOM_DEBUG=1` | more detail in the log |
 | `ROOM_NO_AUTOSTART=1` | commands do not start the background process |
 | `ROOM_BASE_URL` | installers download from here instead (for testing) |

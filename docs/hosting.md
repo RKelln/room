@@ -19,10 +19,10 @@ room relay --addr 127.0.0.1:8765 --rooms rooms.txt
 | Option | Default | Meaning |
 |---|---|---|
 | `--addr` | `127.0.0.1:8765` | where to listen |
-| `--rooms` | none | file of room ids to accept, one per line; `#` starts a comment |
+| `--rooms` | none | file of room ids to accept, one per line; `#` starts a comment. Without it, `ROOM_IDS` (ids separated by commas or new lines) is used if set |
 | `--max-per-room` | 32 | computers connected to one room at once, 2 to 64 |
 
-**Always use `--rooms` on a relay the internet can reach.** Without it, anyone who finds the relay can use it. The file is read once, at startup: restart after changing it.
+**Always use `--rooms` or `ROOM_IDS` on a relay the internet can reach.** Without it, anyone who finds the relay can use it. The file is read once, at startup: restart after changing it.
 
 The relay speaks plain HTTP. Put it behind a web server that adds TLS and passes WebSockets through, on its own host name. With Caddy:
 
@@ -33,6 +33,21 @@ relay.example.org {
 ```
 
 People then use `wss://relay.example.org`. Check it with `curl https://relay.example.org/healthz`, which answers `ok`. Logs are JSON lines on standard error; they include the network address of a refused connection.
+
+### On Fly.io
+
+**Not yet tried on Fly itself.** The container has been built and joined to locally. It needs a Fly account, and may cost money: check [their pricing](https://fly.io/pricing/). Install their `fly` tool and sign in, then from the top of this repository:
+
+```
+room mint 10 > codes.txt 2> rooms.txt
+fly launch --no-deploy --copy-config        # choose your own app name and region
+fly secrets set ROOM_IDS="$(paste -sd, rooms.txt)"
+fly deploy --ha=false                       # one machine, no spare
+```
+
+Your relay is `wss://<app name>.fly.dev`. Keep it at **one machine** (`fly scale count 1`): two would split a team between them. To change the codes, run `fly secrets set` again. When you are done, `fly apps destroy <app name>`; laptops still in a room retire after 7 days without reaching it.
+
+The `Dockerfile` runs the relay on port 8080 on any container host that provides HTTPS and keeps exactly one copy running. Set `ROOM_IDS` there; it will not start without it.
 
 ## Give people the program
 
