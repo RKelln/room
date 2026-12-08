@@ -59,6 +59,17 @@ function Install-Room {
 
     Write-Host "room $version installed at $dest"
     if ($dest -match '\s') { $run = "& `"$dest`"" } else { $run = $dest }
+    # Already in a room: this was an update. Restart onto the new program now,
+    # whether or not its version number changed.
+    if ((Test-Path -LiteralPath (Join-Path $roomHome 'config.json')) -and -not (Test-Path -LiteralPath (Join-Path $roomHome 'closed'))) {
+        & $dest run
+        if ($LASTEXITCODE -eq 0) {
+            Write-Host 'Updated. Nothing else to do: your room and files are as they were.'
+        } else {
+            Write-Host "Installed, but room did not restart (see the line above). Then run: $run run" -ForegroundColor Red
+        }
+        return
+    }
     Write-Host "Next, from inside your project folder (not your home folder): $run join <team code> --as <your first name>"
 }
 

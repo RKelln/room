@@ -68,6 +68,22 @@ An example rules file:
 
 Agents are asked to follow these; nothing enforces them. The guide is written by each person's own copy of the program, so everyone should install the same release.
 
+## Patch a running event
+
+An update is the install line again. On a computer that has joined, the installer restarts room onto the new program and keeps the room, the name and the files. Nothing updates by itself, so you have to ask people to run it.
+
+1. Fix it, and raise `version` in `cmd/room/main.go`, so that `room version` shows who has the fix.
+2. **Do not change what goes over the wire** (`internal/wire`, `internal/keys`, how frames are relayed) during an event. Old and new copies must keep syncing, because not everyone updates at once.
+3. `go test ./...`
+4. `scripts/update-test.sh <ref of the build people have>`
+5. Run `scripts/release.sh` with the same address and the same `ROOM_*` variables as before, and upload `dist/`, keeping the older version folders.
+6. Tell people to run the install line again. If their AI tool runs it and says room is not connected, they run `room run` in their own terminal.
+7. Check with `room version`.
+
+**To go back**, check out the earlier build, release and upload it, and have people run the install line again. If that build's installer is older than this restart step, they also run `room run`.
+
+The relay can usually stay as it is. Restarting it is safe: computers reconnect by themselves.
+
 ## Close a room
 
 When the event is over, have the relay's address answer room connections with HTTP `410 Gone`. Each laptop then **retires**: room stops, removes its instructions from `AGENTS.md` and `CLAUDE.md`, and does not start again. The person's files stay.

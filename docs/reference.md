@@ -75,6 +75,10 @@ If more than 10 shared files, and more than half of them, vanish at once, room s
 
 The size limits are fixed in the program, because every machine has to agree on them.
 
+## Updating
+
+Run the install line again. If the computer has joined a room, the installer restarts room on the new program. Settings, name, key and files stay.
+
 ## Background process and retiring
 
 There is no system service and nothing starts at boot. A background process keeps `room/` in step. Any command starts it again if it has stopped, and restarts it after a newer version is installed.

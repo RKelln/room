@@ -73,14 +73,11 @@ room join <team code> --as <name> --relay wss://relay.example.org
 - [Hosting](docs/hosting.md): run a relay, make codes, build installers, close a room.
 - [Reference](docs/reference.md): commands, settings, what syncs, limits, files on disk.
 - [Security](docs/security.md): what is protected and what is not.
+- [Testing](docs/testing.md): tests, rehearsals, real machines.
 
 ## Tests
 
-`go test ./... -race` runs a real relay and several peers in one process. `go test -short ./...` skips the 20 MB transfer. Fuzz targets: `safepath.FuzzCheck`, `wire.FuzzDecode`, `wire.FuzzVerifyFileVer`.
-
-`scripts/rehearsal.sh up` joins five peers on one machine to a local relay and seeds this repository into `room/project/`, so several agents can be tried in one room. `check` reads the result from the files, and `down` stops it.
-
-If you keep a `.avoid-words` file at the top of the repository (not committed), a test fails when the program or the agent instructions contain any word in it.
+`go test ./... -race` runs a real relay and several peers in one process. [Testing](docs/testing.md) covers the update test, rehearsals with several agents and checks on real machines. `AGENTS.md` is for coding agents working on room.
 
 ## Licence
 

@@ -87,6 +87,17 @@ main() {
   echo "room $version installed at $dest"
   run=$dest
   case $dest in *" "*) run="'$dest'" ;; esac
+  # Already in a room: this was an update. Restart onto the new program now,
+  # whether or not its version number changed.
+  if [ -f "$home/config.json" ] && [ ! -f "$home/closed" ]; then
+    if ROOM_HOME=$home "$dest" run </dev/null; then
+      echo "Updated. Nothing else to do: your room and files are as they were."
+    else
+      echo "Installed, but room did not restart (see the line above). Then run: $run run" >&2
+      return 1
+    fi
+    return 0
+  fi
   echo "Next, from inside your project folder (not your home folder): $run join <team code> --as <your first name>"
 }
 
