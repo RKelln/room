@@ -6,6 +6,40 @@ room is for hackathons, workshops and other group projects where everyone brings
 
 Run `room join` in your project folder and a `room/` folder appears. What one person or their agent saves there shows up on everyone else's machine within a few seconds, through an encrypted relay that cannot read it and stores nothing.
 
+## What it looks like
+
+Amira and Ben are making a map of bus stops. Each opens their own project folder, joins with the team code, and starts their own coding agent there:
+
+```
+room join <team code> --as Amira --relay wss://relay.example.org
+```
+
+From then on they mostly talk to their agents. Amira asks hers to tidy up the list of stops. It saves the result in `room/data/`, claims that folder, notes what it did, and has a question for the team:
+
+```
+room claim --agent ai room/data
+room log --agent ai "cleaned the bus stop list -> room/data/stops.json"
+room ask --agent ai "should the map show closed stops?"
+```
+
+Ben asks his agent "what's new in the room?" The file is already on his laptop, and the agent reads:
+
+```
+$ room status --agent ai
+room: connected, 1 teammate computer online.
+open asks (tell your person; answer only with what they say: room log --agent ai "re #tag: answer"):
+  #amira-1 13:48 [Amira/ai] should the map show closed stops?
+files changed by teammates:
+  room/data/stops.json  new, by Amira at 13:48
+  room/page.md  new, by Amira at 13:48
+new log lines:
+  13:48 [Amira/ai] claim room/data
+  13:48 [Amira/ai] cleaned the bus stop list -> room/data/stops.json
+owners: room/data/ Amira
+```
+
+It tells Ben about the question and waits. Ben says "no, leave them out", the agent logs `re #amira-1: leave closed stops out`, and builds the map against Amira's data.
+
 ## Why
 
 On a mixed team, each person has an agent working in its own folder on its own laptop. The research, the design and the half of the app someone else built are all somewhere it cannot see, so people become the couriers, pasting files into chats. Not everyone uses git, people use different tools, and a day is too short to teach one setup to all of them.
