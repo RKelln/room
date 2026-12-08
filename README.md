@@ -1,10 +1,32 @@
 # room
 
-One shared folder per team, on every laptop, through an encrypted relay.
+**A shared folder for a team of people and their AI coding agents, set up in one command.** Made for hackathons, workshops and other short, in-person collaborations where everyone brings their own laptop and their own tools.
 
-Each person runs `room join` once in their project folder. A `room/` folder appears. What one person, or their AI coding agent, saves in it shows up on everyone else's machine within a few seconds. The relay in the middle forwards encrypted bytes it cannot read and stores nothing.
+Run `room join` in your project folder and a `room/` folder appears. What one person or their agent saves there shows up on everyone else's machine within a few seconds, through an encrypted relay that cannot read it and stores nothing.
 
-It is made for small teams working together for a short time, each with their own laptop and their own coding agent. No accounts, no admin rights, no system service.
+## Why
+
+On a mixed team, each person has an agent working in its own folder on its own laptop. The research, the design and the half of the app someone else built are all somewhere it cannot see, so people become the couriers, pasting files into chats. Not everyone uses git, people use different tools, and a day is too short to teach one setup to all of them.
+
+room gives every agent the same files to read and write:
+
+- **Any agent, any editor.** It is ordinary files, so nothing needs a plugin or an integration.
+- **No accounts and no admin rights.** A team code and a name.
+- **Made for agents working side by side.** `join` writes short instructions into the project, and agents can see what changed, claim a folder, leave a note or ask the team.
+- **Works where laptops cannot reach each other.** Everything goes out to the relay over one WebSocket connection, which can be ordinary HTTPS on port 443.
+- **No host laptop.** Everyone has the whole folder, so one person closing their lid does not stop the others.
+- **Ends cleanly.** When the room is closed, room stops and removes its instructions. The files stay.
+
+## Or use something else
+
+| | Better when | What room does differently |
+|---|---|---|
+| Git and GitHub | you want history, branches and review, and the whole team knows git | files move as they are saved, with nothing to commit, pull or sign up for |
+| Dropbox, Google Drive | the team already shares one, or works from browsers and phones | no accounts or sync app, and the server cannot read the files |
+| Syncthing | you want mature, long-term sync between your own devices | one code joins a team, with no pairing of devices, and agents get instructions |
+| VS Code Live Share | people want to type in the same file together | works across editors and agents, and does not depend on a host staying connected |
+
+room is young, needs someone to run a relay, keeps limited history and has no web interface. For anything long-lived or important, use git.
 
 **Early software.** Most testing has been on Linux. Joining, syncing and updating have been tried on one Apple silicon Mac with macOS 15. The Windows builds compile but they and `install.ps1` have never run on a real machine. There is no public relay or hosted installer: you run your own.
 
