@@ -21,6 +21,8 @@ Nothing arrives while you work. There is no message, no interrupt, and no way fo
 
 Nothing in the folder tells you that a teammate read what you wrote. So log what is useful to them, not what you want an answer to; if you need an answer, `ask`, and tell your person so they can say it out loud.
 
+**You may not be the only chat on this computer.** Your person can have several open here. `status` may then say nothing is new although another chat has already been told about a change, and two chats saving the same file get no warning. So before relying on "nothing new", run `who` and look at the files you depend on, and work in different folders from your person's other chats.
+
 ## Speaking for your person
 
 You write into the room under your person's name, and teammates will read it as theirs. So:

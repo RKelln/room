@@ -99,6 +99,9 @@ func TestReader(t *testing.T) {
 	for _, h := range harnessEnv {
 		t.Setenv(h.env, "")
 	}
+	for _, id := range chatEnv {
+		t.Setenv(id, "")
+	}
 	if l, c := reader("", false); l != "" || c != "" {
 		t.Errorf("a person: %q %q", l, c)
 	}

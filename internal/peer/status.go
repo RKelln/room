@@ -434,8 +434,8 @@ func Summary(home string) (files int) {
 func hhmm(ms int64) string { return time.UnixMilli(ms).Format("15:04") }
 
 // cursorFile is where a reader's place is kept: the person's in cursor.json,
-// each agent label's in its own file, so one reading does not use up the
-// other's news.
+// each agent's (or each chat's, "tool-xxxxxxxx") in its own file, so one
+// reading does not use up the other's news.
 func cursorFile(home, reader string) string {
 	if reader == "" {
 		return filepath.Join(home, "cursor.json")
@@ -631,7 +631,10 @@ func Status(home, roomDir, myID, reader, roomCmd string, now time.Time) (string,
 	}
 	if first {
 		who := "on this machine"
-		if reader != "" {
+		switch {
+		case strings.Contains(reader, "-"): // one chat of a tool
+			who = "in this chat"
+		case reader != "":
 			who = "by an AI tool on this machine"
 		}
 		out = append(out, fmt.Sprintf("first status %s: %d shared files, %d logs. From now on this lists only what is new.", who, live2, len(logs)))

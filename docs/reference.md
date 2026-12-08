@@ -36,7 +36,9 @@ If the relay can be reached, a wrong code changes nothing, and `join` says which
 
 `join` adds a short marked block to `AGENTS.md` and `CLAUDE.md` in the project (creating them if missing, keeping existing text) and writes a guide to `room/README.md`. These are written on each machine and never synced. A `room/README.md` that is somebody's own is kept as `README-before-room.md`. A linked `AGENTS.md` or `CLAUDE.md` stays a link; one that leads outside the project, or is saved as UTF-16, is left alone.
 
-With `--agent ai`, the tool's name is read from its environment (OpenCode, Claude Code, Codex, Gemini CLI, Cursor), so labels and `status` places stay the same between chats.
+With `--agent ai`, the tool's name is read from its environment (OpenCode, Claude Code, Codex, Gemini CLI, Cursor), so labels stay the same between chats.
+
+`status` keeps a bookmark for each reader, so one reading does not use up another's news: one for the person, and one for each AI tool. Claude Code, Codex and OpenCode also say which chat they are in, so each of their chats has its own; chats of other tools share one. A chat's bookmark is deleted after 3 days unused.
 
 If an AI tool runs `join` itself:
 
@@ -107,7 +109,7 @@ It **retires** (stops, removes its instructions and guide, stays stopped; your f
 | `run.out` | anything printed before the log opens |
 | `live.json` | the running process's report: connected, teammates online, files arriving, last error |
 | `run.lock`, `run.pid` | keep one background process per machine |
-| `cursor.json`, `cursor-<tool>.json` | where each reader's `status` left off |
+| `cursor.json`, `cursor-<tool>.json`, `cursor-<tool>-<chat>.json` | where each reader's `status` left off |
 | `last-connected`, `closed` | for retiring |
 | `guide.sha` | how an edited guide is noticed |
 

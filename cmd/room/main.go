@@ -473,6 +473,7 @@ func cmdStatus(args []string) error {
 	if err != nil {
 		return err
 	}
+	dropOldCursors(home(), time.Now())
 	out, err := peer.Status(home(), c.Dir, dev.ID(), cursor, roomCmd(), time.Now())
 	if err != nil {
 		return err
