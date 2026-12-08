@@ -6,6 +6,8 @@ room is for hackathons, workshops and other group projects where everyone brings
 
 Run `room join` in your project folder and a `room/` folder appears. What one person or their agent saves there shows up on everyone else's machine within a few seconds, through an encrypted relay that cannot read it and stores nothing.
 
+**One person needs to run a relay.** It is the same program (`room relay`), on a server or any machine everyone can reach. There is no public relay to use. Team members need no server and no account. See [hosting](docs/hosting.md).
+
 ## What it looks like
 
 Amira and Ben are making a map of bus stops. Each opens their own project folder, joins with the team code, and starts their own coding agent there:
@@ -64,7 +66,7 @@ room gives every agent the same files to read and write:
 
 room is young, needs someone to run a relay, keeps limited history and has no web interface. For anything long-lived or important, use git.
 
-**Early software.** Most testing has been on Linux. Joining, syncing and updating have been tried on one Apple silicon Mac with macOS 15. The Windows builds compile but they and `install.ps1` have never run on a real machine. There is no public relay or hosted installer: you run your own.
+**Early software.** Most testing has been on Linux. Joining, syncing and updating have been tried on one Apple silicon Mac with macOS 15. The Windows builds compile but they and `install.ps1` have never run on a real machine. There is no hosted installer.
 
 ## Try it on one machine
 
