@@ -6,7 +6,7 @@ Each person runs `room join` once in their project folder. A `room/` folder appe
 
 It is made for small teams working together for a short time, each with their own laptop and their own coding agent. No accounts, no admin rights, no system service.
 
-**Early software.** The tests and trials so far ran on Linux. macOS and Windows builds compile but have not been tried on real machines, and neither has `install.ps1`. There is no public relay or hosted installer: you run your own.
+**Early software.** Most testing has been on Linux. Joining, syncing and updating have been tried on one Apple silicon Mac with macOS 15. The Windows builds compile but they and `install.ps1` have never run on a real machine. There is no public relay or hosted installer: you run your own.
 
 ## Try it on one machine
 
