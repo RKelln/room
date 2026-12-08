@@ -10,6 +10,25 @@ room mint 10 > codes.txt 2> rooms.txt
 
 `codes.txt` holds one six-word code per team: hand these out, and keep the file private. `rooms.txt` holds the matching room ids for the relay. A room id does not reveal its code. `mint` makes 1 to 100 at a time.
 
+## Quickest: your own computer and a tunnel
+
+No server and no account. [Cloudflare's quick tunnel](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/do-more-with-tunnels/trycloudflare/) gives a relay on your computer a temporary public address. Install their `cloudflared`, then:
+
+```
+room mint 4 > codes.txt 2> rooms.txt
+room relay --rooms rooms.txt                       # terminal 1
+cloudflared tunnel --url http://localhost:8765     # terminal 2
+```
+
+`cloudflared` prints an address like `https://some-words.trycloudflare.com`. Your relay is the same with `wss://` in front.
+
+- **Wait a minute or two before sharing it.** A new name can take that long to work on other computers. If someone's `join` says "NOT connected", room keeps trying and usually gets there by itself.
+- The address changes every time you start `cloudflared`. Everyone then runs `join` again with the new one.
+- Your computer must stay on, awake and online.
+- Cloudflare offers this for trying things out, with no promise it stays up, under their terms. Creating a tunnel can be refused (we saw error 429 once, and it worked a few minutes later), so set it up before people arrive.
+
+Tried once, with a Linux computer and a Mac: files synced both ways, a 20 MB file arrived intact, and syncing still worked after four idle minutes.
+
 ## Run the relay
 
 ```
