@@ -1,0 +1,93 @@
+# Hosting
+
+You need one relay that every laptop can reach. It forwards encrypted frames, keeps nothing on disk and cannot read what it carries.
+
+## Make team codes
+
+```
+room mint 10 > codes.txt 2> rooms.txt
+```
+
+`codes.txt` holds one six-word code per team: hand these out, and keep the file private. `rooms.txt` holds the matching room ids for the relay. A room id does not reveal its code. `mint` makes 1 to 100 at a time.
+
+## Run the relay
+
+```
+room relay --addr 127.0.0.1:8765 --rooms rooms.txt
+```
+
+| Option | Default | Meaning |
+|---|---|---|
+| `--addr` | `127.0.0.1:8765` | where to listen |
+| `--rooms` | none | file of room ids to accept, one per line; `#` starts a comment |
+| `--max-per-room` | 32 | computers connected to one room at once, 2 to 64 |
+
+**Always use `--rooms` on a relay the internet can reach.** Without it, anyone who finds the relay can use it. The file is read once, at startup: restart after changing it.
+
+The relay speaks plain HTTP. Put it behind a web server that adds TLS and passes WebSockets through, on its own host name. With Caddy:
+
+```
+relay.example.org {
+	reverse_proxy 127.0.0.1:8765
+}
+```
+
+People then use `wss://relay.example.org`. Check it with `curl https://relay.example.org/healthz`, which answers `ok`. Logs are JSON lines on standard error; they include the network address of a refused connection.
+
+## Give people the program
+
+Either they build it from source, or you build installers:
+
+```
+ROOM_DEFAULT_RELAY=wss://relay.example.org \
+  scripts/release.sh https://example.org/room
+```
+
+This builds six binaries (macOS, Linux and Windows, each arm64 and amd64) and two installers into `dist/`. Serve the contents of `dist/` at the address you gave. People then run:
+
+```
+curl -fsSL https://example.org/room/install.sh | sh      # macOS and Linux
+irm https://example.org/room/install.ps1 | iex           # Windows PowerShell
+```
+
+The program goes to `~/.room/bin/room` (`%USERPROFILE%\.room\bin\room.exe` on Windows). The installer needs no admin rights, changes no PATH or shell settings, prints the full path to run, and installs nothing if the download does not match the checksum written into it. `install.sh` also works in Git Bash on Windows.
+
+### Built-in settings
+
+| Variable, when running `release.sh` | Effect |
+|---|---|
+| `ROOM_DEFAULT_RELAY` | `join` uses this relay when none is given, so people need only the code and their name. Without it, they add `--relay`. |
+| `ROOM_GUIDE_EXTRA` | a Markdown file of your own rules (8 KB at most), added to the guide that AI agents read in `room/README.md` |
+
+An example rules file:
+
+```
+- Use only the languages' standard libraries. Nothing is installed today.
+- Stop adding features at 3:00 and check that the app still runs.
+```
+
+Agents are asked to follow these; nothing enforces them. The guide is written by each person's own copy of the program, so everyone should install the same release.
+
+## Close a room
+
+When the event is over, have the relay's address answer room connections with HTTP `410 Gone`. Each laptop then **retires**: room stops, removes its instructions from `AGENTS.md` and `CLAUDE.md`, and does not start again. The person's files stay.
+
+No relay change is needed. In Caddy, in place of the proxy:
+
+```
+relay.example.org {
+	respond /v1/* 410
+}
+```
+
+Use `/v1/<room id>` to close one team only. This Caddy rule has not been tried on a live server, so check it before you rely on it:
+
+```
+curl -s -o /dev/null -w '%{http_code}\n' https://relay.example.org/v1/00000000000000000000000000000000
+```
+
+Keep the name and certificate up for some weeks, for laptops that were asleep. Taking a code out of `rooms.txt` is not the same as closing: laptops treat a refusal as something to wait out. A room that has not been reached for 7 days also retires by itself.
+
+## If the relay is not available
+
+Anyone can run `room relay` on a laptop that the others can reach, for example on a shared hotspot, and the team joins again with `--relay ws://<that laptop's address>:8765`. Start it with `--addr 0.0.0.0:8765`.

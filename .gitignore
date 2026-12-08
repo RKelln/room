@@ -2,3 +2,6 @@
 /dist/
 *.test
 /.avoid-words
+/code.txt
+/codes.txt
+/rooms.txt

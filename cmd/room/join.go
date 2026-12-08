@@ -198,6 +198,19 @@ func joinDir(a joinArgs, old config, hadOld bool) (string, error) {
 	return filepath.Join(wd, "room"), nil
 }
 
+var errNoRelay = errors.New("no relay address, so nothing was changed. Ask whoever gave you the team code for it, then run the same join with --relay <address> (it looks like wss://relay.example.org)")
+
+// pickRelay takes the first address given: the flag, the environment, the one
+// saved by an earlier join, then the one built into this release.
+func pickRelay(flag, env, saved, builtIn string) string {
+	for _, r := range []string{flag, env, saved, builtIn} {
+		if r != "" {
+			return r
+		}
+	}
+	return ""
+}
+
 func cmdJoin(args []string) error {
 	a, err := parseJoin(args)
 	if err != nil {
@@ -218,12 +231,9 @@ func cmdJoin(args []string) error {
 	}
 	old, oerr := loadConfig()
 	hadOld := oerr == nil
-	c := config{Code: a.code, Name: name, Display: a.name, Relay: a.relay}
-	if c.Relay == "" {
-		c.Relay = os.Getenv("ROOM_RELAY")
-	}
-	if c.Relay == "" {
-		c.Relay = defaultRelay
+	c := config{Code: a.code, Name: name, Display: a.name}
+	if c.Relay = pickRelay(a.relay, os.Getenv("ROOM_RELAY"), old.Relay, defaultRelay); c.Relay == "" {
+		return errNoRelay
 	}
 	if c.Dir, err = joinDir(a, old, hadOld); err != nil {
 		return err

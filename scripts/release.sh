@@ -3,6 +3,11 @@
 #
 # Usage: scripts/release.sh <base-url>      e.g. scripts/release.sh https://example.com/room
 #
+# Optional, built into the binaries:
+#   ROOM_DEFAULT_RELAY=wss://relay.example.org   join uses it when none is given
+#   ROOM_GUIDE_EXTRA=rules.md                    your rules, added to the guide
+#                                                that AI agents read (8 KB at most)
+#
 # Output, all under dist/ (git-ignored):
 #   dist/install.sh                          installer for macOS and Linux
 #   dist/install.ps1                         installer for Windows PowerShell
@@ -28,6 +33,21 @@ cd "$root"
 version=$(grep -E '^[[:space:]]*version[[:space:]]*=[[:space:]]*"' cmd/room/main.go | head -1 | sed -E 's/.*"([^"]+)".*/\1/')
 [ -n "$version" ] || { echo "could not read version from cmd/room/main.go" >&2; exit 1; }
 
+ldflags="-s -w"
+relay=${ROOM_DEFAULT_RELAY:-}
+if [ -n "$relay" ]; then
+  case $relay in *[[:space:]\'\"]*) echo "ROOM_DEFAULT_RELAY must not hold spaces or quotes" >&2; exit 2;; ws://?*|wss://?*) ;; *) echo "ROOM_DEFAULT_RELAY must start with ws:// or wss://" >&2; exit 2;; esac
+  ldflags="$ldflags -X main.defaultRelay=$relay"
+fi
+rules=${ROOM_GUIDE_EXTRA:-}
+if [ -n "$rules" ]; then
+  # Read from where the script was run, not from the repository.
+  case $rules in /*) ;; *) rules=$OLDPWD/$rules ;; esac
+  [ -f "$rules" ] || { echo "ROOM_GUIDE_EXTRA: no such file: $rules" >&2; exit 2; }
+  [ "$(wc -c < "$rules")" -le 8192 ] || { echo "ROOM_GUIDE_EXTRA must be 8 KB at most" >&2; exit 2; }
+  ldflags="$ldflags -X github.com/RKelln/room/brief.extra=$(base64 < "$rules" | tr -d '\n')"
+fi
+
 if command -v sha256sum >/dev/null 2>&1; then
   sha() { sha256sum "$1" | cut -d' ' -f1; }
 else
@@ -46,7 +66,7 @@ for t in $targets; do
   name=room-$os-$arch
   [ "$os" = windows ] && name=$name.exe
   echo "building $name"
-  CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -trimpath -ldflags "-s -w" -o "$out/$name" ./cmd/room
+  CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -trimpath -ldflags "$ldflags" -o "$out/$name" ./cmd/room
   h=$(sha "$out/$name")
   echo "$h  $name" >> "$out/SHA256SUMS"
   subs+=("@SHA_${os}_${arch}@" "$h")
@@ -68,4 +88,10 @@ render scripts/install.ps1.in dist/install.ps1
 chmod 755 dist/install.sh
 
 echo
+if [ -n "$relay" ]; then
+  echo "default relay: $relay"
+else
+  echo "NO default relay built in: people must run join with --relay (set ROOM_DEFAULT_RELAY to change that)"
+fi
+[ -z "$rules" ] || echo "added to the agent guide: $rules"
 echo "room $version built in dist/. Upload the contents of dist/ so that it is served at $base/"

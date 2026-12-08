@@ -25,7 +25,7 @@ import (
 )
 
 const (
-	maxPerRoom     = 32
+	defaultPerRoom = 32
 	sendQueue      = 64
 	deliverTimeout = 10 * time.Second
 	maxFramesPerS  = 2000
@@ -44,6 +44,10 @@ type conn struct {
 
 // Relay is an http.Handler.
 type Relay struct {
+	// MaxPerRoom is how many connections one room may hold. Set it before
+	// serving.
+	MaxPerRoom int
+
 	log     *slog.Logger
 	allowed map[string]bool // nil means any well-formed room id
 
@@ -58,7 +62,7 @@ type Relay struct {
 // New makes a relay. allowed is the list of room ids minted for the day; nil
 // accepts any well-formed id (for tests and the hotspot fallback).
 func New(log *slog.Logger, allowed []string) *Relay {
-	r := &Relay{log: log, rooms: map[string]map[uint64]*conn{}}
+	r := &Relay{MaxPerRoom: defaultPerRoom, log: log, rooms: map[string]map[uint64]*conn{}}
 	if allowed != nil {
 		r.allowed = map[string]bool{}
 		for _, id := range allowed {
@@ -194,7 +198,7 @@ func (r *Relay) add(roomID string, c *conn) bool {
 		m = map[uint64]*conn{}
 		r.rooms[roomID] = m
 	}
-	if len(m) >= maxPerRoom {
+	if len(m) >= r.MaxPerRoom {
 		return false
 	}
 	m[c.id] = c

@@ -20,14 +20,18 @@ import (
 	"github.com/RKelln/room/internal/keys"
 	"github.com/RKelln/room/internal/peer"
 	"github.com/RKelln/room/internal/relay"
+	"github.com/RKelln/room/internal/wire"
 	"github.com/RKelln/room/internal/words"
 )
 
 const (
-	version      = "0.2.0"
-	defaultRelay = "wss://room.ryankelln.com"
-	maxLogFile   = 10 << 20
+	version    = "0.2.0"
+	maxLogFile = 10 << 20
 )
+
+// defaultRelay is empty in the source. A release can build one in, so that its
+// users do not have to type it: see scripts/release.sh.
+var defaultRelay string
 
 type config struct {
 	Code    string `json:"code"`
@@ -106,6 +110,7 @@ func usage(w io.Writer) {
 	fmt.Fprint(w, `room `+version+`: one shared folder, room/, for your team
 
   room join <team code> --as <name>   run once, in your project folder
+      [--relay <address>]             the relay to use, if you were given one
   room status                         what changed since I last looked
   room who                            who is here, and what each person last did
   room log "text"                     tell the team something, in one line
@@ -117,7 +122,8 @@ func usage(w io.Writer) {
 
 AI agents add --agent ai to status, log, ask and claim.
 
-  room relay [--addr host:port] [--rooms file]   run a relay (the server side)
+  room relay [--addr host:port] [--rooms file] [--max-per-room n]
+                                      run a relay (the server side)
   room mint <n>                       make n team codes and their room ids
 `)
 }
@@ -570,7 +576,7 @@ func cmdClaim(args []string) error {
 }
 
 func cmdRelay(args []string) error {
-	f, _, err := flags(args, "addr", "rooms")
+	f, _, err := flags(args, "addr", "rooms", "max-per-room")
 	if err != nil {
 		return err
 	}
@@ -596,6 +602,13 @@ func cmdRelay(args []string) error {
 		log.Warn("relay accepts any room id (no --rooms file)")
 	}
 	rel := relay.New(log, allowed)
+	if v, given := f["max-per-room"]; given {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 2 || n > wire.MaxAuthors {
+			return fmt.Errorf("--max-per-room takes a number from 2 to %d", wire.MaxAuthors)
+		}
+		rel.MaxPerRoom = n
+	}
 	srv := &http.Server{Addr: addr, Handler: rel, ReadHeaderTimeout: 10 * time.Second}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()

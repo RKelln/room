@@ -1,0 +1,109 @@
+# Reference
+
+## Commands
+
+| Command | Notes |
+|---|---|
+| `room join <code> --as <name>` | run once, in the project folder. Options below. |
+| `room status [--agent ai]` | at most 40 lines of what changed since that reader last ran it: connection, collisions, open asks, changed files, new log lines, owners, files not being shared and why |
+| `room who` | the room as it stands; keeps no place. A person's last line is not proof they are still there. |
+| `room log "text" [--agent ai]` | adds a line to your own log and prints it |
+| `room ask "question" [--agent ai]` | logs an ask with a tag such as `#dev-2`; a log line saying `re #dev-2` answers it |
+| `room claim <folder> [--release] [--agent ai]` | soft ownership, recorded in your log and under "Who owns what" in `room/page.md` |
+| `room run [--foreground]` | restart the background process, or run it in the terminal |
+| `room doctor [--report]` | checks everything in order and stops at the first failure with the next step |
+| `room leave` | stops room and removes its instructions and its files in `~/.room`; `room/` stays. On Windows the running program must be deleted by hand. |
+| `room relay`, `room mint <n>` | see [hosting](hosting.md) |
+| `room version`, `room help` | |
+
+`doctor --report` writes one file to hand to whoever is helping. It holds no team code, keys or file contents. It does hold your name, folder path, relay address, file names in `room/` and the end of the log.
+
+## join
+
+| Option | Meaning |
+|---|---|
+| `--as <name>` | your name, shown as typed (`Mei Chen`, `Zoë`, `李伟`). Ids and file names use a plain lowercase form plus a tag from this machine's key. |
+| `--relay <address>` | `ws://` or `wss://` |
+| `--dir <path>` | use this as the shared folder instead of `./room` |
+| `--here` | allow joining from the home folder, Desktop, Documents, Downloads or the top of a disk, which are otherwise refused |
+| `--fresh` | if `room/` has been in a different room, rename it to `room-earlier/` and start empty |
+
+The relay address is the first of: `--relay`, `ROOM_RELAY`, the address saved by an earlier join on this machine, the one built into the release. With none, `join` changes nothing and says so.
+
+If the relay can be reached, a wrong code changes nothing, and `join` says which word looks wrong. Run from inside `room/`, it uses that room. Run again from another folder, it moves there and takes its instructions out of the old one. Joining late with your own work in the project is fine: only `room/` is shared.
+
+## Instructions for AI tools
+
+`join` adds a short marked block to `AGENTS.md` and `CLAUDE.md` in the project (creating them if missing, keeping existing text) and writes a guide to `room/README.md`. These are written on each machine and never synced. A `room/README.md` that is somebody's own is kept as `README-before-room.md`. A linked `AGENTS.md` or `CLAUDE.md` stays a link; one that leads outside the project, or is saved as UTF-16, is left alone.
+
+With `--agent ai`, the tool's name is read from its environment (OpenCode, Claude Code, Codex, Gemini CLI, Cursor), so labels and `status` places stay the same between chats.
+
+If an AI tool runs `join` itself:
+
+| The tool's sandbox | What happens |
+|---|---|
+| may write in your home folder and use the network | the same as running it yourself |
+| may only write in the project | `join` fails, changes nothing, and says to run it yourself |
+| blocks the network | set up but "NOT connected"; run the same command in your own terminal |
+| ends every process when a command finishes | files move only while a command runs; run `room run` once in your own terminal |
+
+## What syncs
+
+Everything in `room/` except:
+
+- dotfiles, other than `.gitignore` and `.roomignore`
+- `node_modules`, `__pycache__`, `venv`, `.venv`
+- `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `.cursorrules`
+- Office lock files (`~$...`), `Thumbs.db`, `desktop.ini`
+- symbolic links
+- files over 25 MB
+- anything matched by a `.gitignore` or `.roomignore` inside `room/`
+
+A `.git` inside `room/` stays on its machine, so keep clones beside `room/`. `git bundle` makes one file that `room/` can carry.
+
+If more than 10 shared files, and more than half of them, vanish at once, room stops sharing changes and says so.
+
+## Limits
+
+| | |
+|---|---|
+| One file | 25 MB |
+| One room | 500 MB, 5,000 files |
+| One person's log | 4 MB |
+| History kept on each machine | 20 versions per file, 200 MB in total |
+| Connections per room | 32, set by the relay |
+
+The size limits are fixed in the program, because every machine has to agree on them.
+
+## Background process and retiring
+
+There is no system service and nothing starts at boot. A background process keeps `room/` in step. Any command starts it again if it has stopped, and restarts it after a newer version is installed.
+
+It **retires** (stops, removes its instructions and guide, stays stopped; your files stay) when the relay answers `410 Gone`, or when the room has not been reached for 7 days and attempts have been failing for 5 minutes. `join` revives it. A refused code, a sign-in page or a relay restart is waited out. While the relay is unreachable, attempts slow to one every 5 minutes after 12 hours.
+
+## Environment variables
+
+| Variable | Effect |
+|---|---|
+| `ROOM_HOME` | state folder, default `~/.room` |
+| `ROOM_RELAY` | relay address for `join` |
+| `ROOM_DEBUG=1` | more detail in the log |
+| `ROOM_NO_AUTOSTART=1` | commands do not start the background process |
+| `ROOM_BASE_URL` | installers download from here instead (for testing) |
+| `ROOM_DEFAULT_RELAY`, `ROOM_GUIDE_EXTRA` | used by `scripts/release.sh`, see [hosting](hosting.md) |
+
+## Files in `~/.room`
+
+| File | Holds |
+|---|---|
+| `config.json` | team code, name, relay, folder |
+| `device.key` | this machine's signing key |
+| `room.log` | one JSON line per event, capped at 10 MB |
+| `run.out` | anything printed before the log opens |
+| `live.json` | the running process's report: connected, teammates online, files arriving, last error |
+| `run.lock`, `run.pid` | keep one background process per machine |
+| `cursor.json`, `cursor-<tool>.json` | where each reader's `status` left off |
+| `last-connected`, `closed` | for retiring |
+| `guide.sha` | how an edited guide is noticed |
+
+Refused input is logged with a code: `E-PATH`, `E-SIG`, `E-QUOTA`, `E-HASH`, `E-PROTO`, `E-ROOM`.
