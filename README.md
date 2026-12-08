@@ -1,6 +1,8 @@
 # room
 
-**A shared folder for a team of people and their AI coding agents, set up in one command.** Made for hackathons, workshops and other short, in-person collaborations where everyone brings their own laptop and their own tools.
+**Super easy agent-driven group projects: your team and its AI coding agents share their work in real time, with no accounts needed.**
+
+room is for hackathons, workshops and other group projects where everyone brings their own laptop and agent, and nobody should have to sign up for GitHub or anything else to work together. Sharing is encrypted, and teammates can only change what is in the shared folder.
 
 Run `room join` in your project folder and a `room/` folder appears. What one person or their agent saves there shows up on everyone else's machine within a few seconds, through an encrypted relay that cannot read it and stores nothing.
 
