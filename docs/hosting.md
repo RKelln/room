@@ -118,6 +118,21 @@ An update is the install line again. On a computer that has joined, the installe
 
 The relay can usually stay as it is. Restarting it is safe: computers reconnect by themselves.
 
+## Load test
+
+`roomload` runs the sync code of many computers at once, from this repository, and says whether the relay kept up.
+
+```
+go run ./cmd/roomload --relay wss://relay.example.org --codes codes.txt
+```
+
+`codes.txt` holds team codes the relay accepts, one per line. By default it uses every code, with 6 computers each, and goes through: everyone connecting at once, a starter project for each team, 5 minutes of small saves, a 5 MB file in every team at the same moment, and everyone reconnecting at once. `--teams`, `--laptops`, `--minutes`, `--every`, `--starter` and `--burst` change that.
+
+- **Run it before anyone joins those codes.** It stops if it hears someone in a room, but cannot see a computer that is asleep or joins later, and that computer would receive the test files.
+- The relay keeps nothing, so the codes can be used for real afterwards.
+- It all comes from one computer on one network. That computer downloads several hundred MB, and its connection may be the limit before the relay is. Times that are much worse than a local run need that checked first.
+- It does not test the Wi-Fi where people will be.
+
 ## Close a room
 
 When the event is over, have the relay's address answer room connections with HTTP `410 Gone`. Each laptop then **retires**: room stops, removes its instructions from `AGENTS.md` and `CLAUDE.md`, and does not start again. The person's files stay.
