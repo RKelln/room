@@ -1,0 +1,65 @@
+# room installer for Windows PowerShell 5.1+:  irm @BASE_URL@/install.ps1 | iex
+# Installs to $env:ROOM_HOME\bin\room.exe, or $HOME\.room\bin\room.exe. No admin, no PATH change.
+# $env:ROOM_BASE_URL overrides the download address (for testing).
+# The expected sha256 of the binary is written into this file when it is released.
+
+function Install-Room {
+    $ErrorActionPreference = 'Stop'
+    # Windows PowerShell 5.1's progress bar makes a download many times slower.
+    $ProgressPreference = 'SilentlyContinue'
+    $version = '@VERSION@'
+    $base = '@BASE_URL@'
+    if ($env:ROOM_BASE_URL) { $base = $env:ROOM_BASE_URL }
+    $base = $base.TrimEnd('/')
+    if (-not [Environment]::Is64BitOperatingSystem) {
+        throw 'room needs 64-bit Windows.'
+    }
+    $arch = 'amd64'
+    $want = '@SHA_windows_amd64@'
+    if (($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') -or ($env:PROCESSOR_ARCHITEW6432 -eq 'ARM64')) {
+        $arch = 'arm64'
+        $want = '@SHA_windows_arm64@'
+    }
+
+    # PowerShell 5.1 may not offer TLS 1.2 by default.
+    try { [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12 } catch { }
+
+    if ($env:ROOM_HOME) { $roomHome = $env:ROOM_HOME } else { $roomHome = Join-Path $HOME '.room' }
+    $dir = Join-Path $roomHome 'bin'
+    New-Item -ItemType Directory -Force -Path $dir | Out-Null
+    $dir = (Resolve-Path -LiteralPath $dir).ProviderPath
+    $dest = Join-Path $dir 'room.exe'
+    $tmp = Join-Path $dir ('.room-download-' + [guid]::NewGuid().ToString('N') + '.tmp')
+
+    try {
+        $url = "$base/$version/room-windows-$arch.exe"
+        Write-Host "Downloading room $version for Windows"
+        try {
+            Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $tmp
+        } catch {
+            throw "Download failed from $url . Check this computer is online, then run the same line again."
+        }
+        $got = (Get-FileHash -Algorithm SHA256 -LiteralPath $tmp).Hash.ToLower()
+        if ($got -ne $want) {
+            throw 'The downloaded file does not match the expected checksum, so it was not installed.'
+        }
+        Unblock-File -LiteralPath $tmp
+        # A running room.exe cannot be replaced, but it can be renamed out of
+        # the way; room restarts on the new binary at the next command.
+        if (Test-Path -LiteralPath $dest) {
+            Get-ChildItem -LiteralPath $dir -Filter 'room.exe.old*' | Remove-Item -Force -ErrorAction SilentlyContinue
+            $old = "$dest.old." + [guid]::NewGuid().ToString('N')
+            Rename-Item -LiteralPath $dest -NewName (Split-Path -Leaf $old) -Force
+        }
+        Move-Item -LiteralPath $tmp -Destination $dest -Force
+    } catch {
+        if (Test-Path -LiteralPath $tmp) { Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue }
+        throw
+    }
+
+    Write-Host "room $version installed at $dest"
+    if ($dest -match '\s') { $run = "& `"$dest`"" } else { $run = $dest }
+    Write-Host "Next, from inside your project folder (not your home folder): $run join <team code> --as <your first name>"
+}
+
+try { Install-Room } catch { Write-Host "room install failed: $($_.Exception.Message)" -ForegroundColor Red }

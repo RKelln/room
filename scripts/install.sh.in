@@ -1,0 +1,93 @@
+#!/bin/sh
+# room installer for macOS and Linux (and Git Bash on Windows):  curl -fsSL @BASE_URL@/install.sh | sh
+# Installs to ${ROOM_HOME:-$HOME/.room}/bin/room. No sudo, no PATH or shell rc changes.
+# ROOM_BASE_URL overrides the download address (for testing).
+# The expected sha256 of each binary is written into this file when it is released.
+
+main() {
+  version='@VERSION@'
+  base=${ROOM_BASE_URL:-'@BASE_URL@'}
+  base=${base%/}
+
+  os=$(uname -s)
+  arch=$(uname -m)
+  exe=''
+  case $os in
+    Darwin) os=darwin ;;
+    Linux) os=linux ;;
+    # Git Bash: many AI tools on Windows run commands in it.
+    MINGW*|MSYS*|CYGWIN*) os=windows; exe=.exe ;;
+    *) echo "room does not have an installer for $os. Supported: macOS, Linux, Windows." >&2; return 1 ;;
+  esac
+  case $arch in
+    arm64|aarch64) arch=arm64 ;;
+    x86_64|amd64) arch=amd64 ;;
+    *) echo "room does not have a build for the $arch processor." >&2; return 1 ;;
+  esac
+
+  case $os-$arch in
+    darwin-arm64) want='@SHA_darwin_arm64@' ;;
+    darwin-amd64) want='@SHA_darwin_amd64@' ;;
+    linux-amd64) want='@SHA_linux_amd64@' ;;
+    linux-arm64) want='@SHA_linux_arm64@' ;;
+    windows-amd64) want='@SHA_windows_amd64@' ;;
+    windows-arm64) want='@SHA_windows_arm64@' ;;
+    *) echo "room does not have a build for $os $arch." >&2; return 1 ;;
+  esac
+
+  home=${ROOM_HOME:-$HOME/.room}
+  dir=$home/bin
+  mkdir -p "$dir" || { echo "Could not create $dir." >&2; return 1; }
+  # Resolve to a full path.
+  dir=$(cd "$dir" && pwd) || return 1
+  dest=$dir/room$exe
+
+  tmp=$(mktemp "$dir/.room-download.XXXXXX") || { echo "Could not write in $dir." >&2; return 1; }
+  trap 'rm -f "$tmp"' EXIT HUP INT TERM
+
+  url=$base/$version/room-$os-$arch$exe
+  echo "Downloading room $version for $os $arch"
+  if command -v curl >/dev/null 2>&1; then
+    curl -fsSL "$url" -o "$tmp" || { echo "Download failed from $url . Check this computer is online, then run the same line again." >&2; return 1; }
+  elif command -v wget >/dev/null 2>&1; then
+    wget -q -O "$tmp" "$url" || { echo "Download failed from $url . Check this computer is online, then run the same line again." >&2; return 1; }
+  else
+    echo "Need curl or wget to download room, and neither is installed." >&2
+    return 1
+  fi
+
+  if command -v sha256sum >/dev/null 2>&1; then
+    got=$(sha256sum "$tmp" | cut -d' ' -f1)
+  elif command -v shasum >/dev/null 2>&1; then
+    got=$(shasum -a 256 "$tmp" | cut -d' ' -f1)
+  else
+    echo "Need sha256sum or shasum to check the download, and neither is installed." >&2
+    return 1
+  fi
+  if [ "$got" != "$want" ]; then
+    echo "The downloaded file does not match the expected checksum, so it was not installed." >&2
+    return 1
+  fi
+
+  chmod 755 "$tmp"
+  # Only touch the quarantine flag if it is there.
+  if [ "$os" = darwin ] && command -v xattr >/dev/null 2>&1; then
+    if xattr -p com.apple.quarantine "$tmp" >/dev/null 2>&1; then
+      xattr -d com.apple.quarantine "$tmp" 2>/dev/null
+    fi
+  fi
+  # Windows will not overwrite a running program, but will rename it.
+  if [ "$os" = windows ] && [ -e "$dest" ]; then
+    mv -f "$dest" "$dest.old.$$" 2>/dev/null
+    rm -f "$dir"/room.exe.old.* 2>/dev/null
+  fi
+  mv -f "$tmp" "$dest" || { echo "Could not move room into $dest." >&2; return 1; }
+  trap - EXIT HUP INT TERM
+
+  echo "room $version installed at $dest"
+  run=$dest
+  case $dest in *" "*) run="'$dest'" ;; esac
+  echo "Next, from inside your project folder (not your home folder): $run join <team code> --as <your first name>"
+}
+
+main "$@"
