@@ -233,6 +233,9 @@ func (d *doctor) run() error {
 	for _, s := range l.NotShared {
 		d.note("not shared: %s", s)
 	}
+	for _, s := range peer.VersionNotes(c.Dir, l, roomCmd()) {
+		d.note("%s", s)
+	}
 	fmt.Fprintln(d.out, "All checks passed.")
 	d.lines = append(d.lines, "All checks passed.")
 	return nil

@@ -86,6 +86,8 @@ The size limits are fixed in the program, because every machine has to agree on 
 
 Run the install line again. If the computer has joined a room, the installer restarts room on the new program. Settings, name, key and files stay.
 
+Everyone in a room should run the same version. Each computer's signed note of what it has shared also carries its program version, so `status`, `who` and `doctor` say when this computer is behind a teammate's, or name the teammates who are behind it. Only a different protocol stops two computers talking; a different version is a warning. Computers on room 0.3.0 or older do not report a version and are not named.
+
 ## Background process and retiring
 
 There is no system service and nothing starts at boot. A background process keeps `room/` in step. Any command starts it again if it has stopped, and restarts it after a newer version is installed.

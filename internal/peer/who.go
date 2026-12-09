@@ -53,6 +53,9 @@ func Who(home, roomDir, myID, roomCmd string, now time.Time) (string, error) {
 	}
 
 	logs := readLogs(roomDir)
+	if lerr == nil && len(live.Progs) > 0 {
+		out = append(out, versionNotes(live.Version, live.Progs, logs, roomCmd)...)
+	}
 	if len(logs) == 0 {
 		out = append(out, "nobody has written a log line yet.")
 		return strings.Join(out, "\n") + "\n", nil

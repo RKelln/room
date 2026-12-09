@@ -79,3 +79,23 @@ func TestVerifyFileVer(t *testing.T) {
 		t.Error("tampered payload accepted")
 	}
 }
+
+// The program version is only shown in a warning, but it is still checked:
+// short and plain, so it cannot carry anything into a person's terminal.
+func TestManifestProg(t *testing.T) {
+	dev, _ := keys.NewDevice("amira")
+	room := "0123456789abcdef0123456789abcdef"
+	sha := "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+	for prog, ok := range map[string]bool{"": true, "0.3.1": true, "v0.3.1-rc1+abc": true, "0.3.1\x1b[2J": false, "a b": false, "0123456789012345678901234567890123": false} {
+		env, _ := SignManifest(dev, Manifest{V: Version, Room: room, Name: "amira", Seq: 1, LogSHA: sha, Prog: prog})
+		m, _, err := VerifyManifest(env, room)
+		if (err == nil) != ok || (ok && m.Prog != prog) {
+			t.Fatalf("prog %q: err %v", prog, err)
+		}
+	}
+	// A manifest from a program that does not know the field still verifies.
+	old := []byte(`{"v":1,"room":"` + room + `","name":"amira","seq":1,"log_len":0,"log_sha":"` + sha + `"}`)
+	if _, _, err := VerifyManifest(Envelope{Pub: dev.Pub, Sig: dev.Sign(old), Payload: old}, room); err != nil {
+		t.Fatal(err)
+	}
+}

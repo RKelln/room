@@ -30,17 +30,18 @@ const (
 
 // Live is what the running process says about itself, rewritten every scan.
 type Live struct {
-	Time      time.Time `json:"time"`
-	PID       int       `json:"pid"`
-	Version   string    `json:"version,omitempty"`
-	Connected bool      `json:"connected"`
-	LastError string    `json:"last_error,omitempty"` // why the last connection failed or ended
-	Online    int       `json:"online"`               // teammates' machines heard from recently
-	Waiting   int       `json:"waiting"`              // incoming files not yet applied
-	Skipped   int       `json:"skipped"`
-	NotShared []string  `json:"not_shared,omitempty"` // files a person might expect to arrive, and why they do not
-	Synced    bool      `json:"synced"`               // caught up with the team since starting
-	FileError string    `json:"file_error,omitempty"`
+	Time      time.Time         `json:"time"`
+	PID       int               `json:"pid"`
+	Version   string            `json:"version,omitempty"`
+	Connected bool              `json:"connected"`
+	LastError string            `json:"last_error,omitempty"` // why the last connection failed or ended
+	Online    int               `json:"online"`               // teammates' machines heard from recently
+	Waiting   int               `json:"waiting"`              // incoming files not yet applied
+	Skipped   int               `json:"skipped"`
+	NotShared []string          `json:"not_shared,omitempty"` // files a person might expect to arrive, and why they do not
+	Synced    bool              `json:"synced"`               // caught up with the team since starting
+	FileError string            `json:"file_error,omitempty"`
+	Progs     map[string]string `json:"progs,omitempty"` // teammate id -> their program version, from signed manifests
 }
 
 func (p *Peer) writeLive() {
@@ -53,6 +54,14 @@ func (p *Peer) writeLive() {
 	p.mu.Lock()
 	l := Live{Time: time.Now(), PID: os.Getpid(), Version: p.cfg.Version, Connected: p.connected, LastError: p.lastErr, Online: online, Waiting: len(p.incoming), Skipped: len(p.skipped), FileError: p.fileErr, Synced: p.synced && p.connected, NotShared: notable(p.skipped)}
 	p.mu.Unlock()
+	for id, s := range p.man {
+		if id != p.id && s.m.Prog != "" {
+			if l.Progs == nil {
+				l.Progs = map[string]string{}
+			}
+			l.Progs[id] = s.m.Prog
+		}
+	}
 	b, _ := json.Marshal(l)
 	path := filepath.Join(p.cfg.Home, "live.json")
 	if os.WriteFile(path+".tmp", b, 0o600) == nil {
@@ -476,6 +485,9 @@ func Status(home, roomDir, myID, reader, roomCmd string, now time.Time) (string,
 	}
 
 	logs := readLogs(roomDir)
+	if lerr == nil && len(live.Progs) > 0 {
+		header = append(header, versionNotes(live.Version, live.Progs, logs, roomCmd)...)
+	}
 	own := owners(logs)
 	myName := nameIn(logs, myID)
 	mine := 0

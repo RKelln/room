@@ -11,6 +11,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"regexp"
 
 	"github.com/RKelln/room/internal/keys"
 	"github.com/RKelln/room/internal/safepath"
@@ -65,6 +66,8 @@ func refuse(code, format string, a ...any) error {
 	return &Refused{Code: code, Why: fmt.Sprintf(format, a...)}
 }
 
+var progRE = regexp.MustCompile(`^[0-9A-Za-z.+-]{0,32}$`)
+
 // Manifest is one author's signed statement of what they have published.
 // Seq only goes up; a receiver ignores anything older than what it has.
 type Manifest struct {
@@ -73,7 +76,8 @@ type Manifest struct {
 	Name   string `json:"name"`
 	Seq    int64  `json:"seq"`
 	LogLen int64  `json:"log_len"`
-	LogSHA string `json:"log_sha"` // hex sha256 of the first LogLen bytes
+	LogSHA string `json:"log_sha"`        // hex sha256 of the first LogLen bytes
+	Prog   string `json:"prog,omitempty"` // the author's program version, for a warning only
 }
 
 // Envelope is a payload with the key that signed it. It can be stored and
@@ -120,6 +124,9 @@ func VerifyManifest(env Envelope, roomID string) (Manifest, string, error) {
 	}
 	if len(m.LogSHA) != 64 {
 		return m, "", refuse(EProto, "malformed hash")
+	}
+	if !progRE.MatchString(m.Prog) {
+		return m, "", refuse(EProto, "malformed program version")
 	}
 	id := keys.ID(m.Name, ed25519.PublicKey(env.Pub))
 	if !keys.ValidID(id) {

@@ -605,7 +605,7 @@ func (p *Peer) scanOwn() bool {
 		size, mod = fi.Size(), fi.ModTime()
 	}
 	own, have := p.man[p.id]
-	if have && size == p.ownSize && mod.Equal(p.ownMod) && own.m.LogLen == size {
+	if have && size == p.ownSize && mod.Equal(p.ownMod) && own.m.LogLen == size && own.m.Prog == p.cfg.Version {
 		return false
 	}
 	if size > wire.MaxLog {
@@ -619,12 +619,12 @@ func (p *Peer) scanOwn() bool {
 	}
 	p.ownSize, p.ownMod = size, mod
 	sum := shaHex(b)
-	if have && own.m.LogLen == int64(len(b)) && own.m.LogSHA == sum {
+	if have && own.m.LogLen == int64(len(b)) && own.m.LogSHA == sum && own.m.Prog == p.cfg.Version {
 		return false
 	}
 	// Seq survives a lost state folder because it never falls behind the clock.
 	seq := max(own.m.Seq+1, time.Now().UnixMilli())
-	m := wire.Manifest{V: wire.Version, Room: p.room.ID, Name: p.dev.Name, Seq: seq, LogLen: int64(len(b)), LogSHA: sum}
+	m := wire.Manifest{V: wire.Version, Room: p.room.ID, Name: p.dev.Name, Seq: seq, LogLen: int64(len(b)), LogSHA: sum, Prog: p.cfg.Version}
 	env, err := wire.SignManifest(p.dev, m)
 	if err != nil {
 		p.log.Error("cannot sign", "err", err.Error())
