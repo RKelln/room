@@ -212,8 +212,9 @@ func TestFolderReplacedWhileRunning(t *testing.T) {
 		t.Fatal("the teammate set aside amira's log while her folder was missing")
 	}
 
+	back := time.Now()
 	copyTree(t, saved, a.dir) // new mtimes, as git writes them
-	waitFor(t, "A caught up again", func() bool { return a.FileError() == "" && caughtUp(a) })
+	waitFor(t, "A caught up again", func() bool { return a.FileError() == "" && caughtUp(a, back) })
 	waitFor(t, "B's line reaches A's new folder", func() bool {
 		return strings.Contains(a.read(b.ID()), "said while amira's folder was gone")
 	})
@@ -235,11 +236,13 @@ func TestFolderReplacedWhileRunning(t *testing.T) {
 	}
 }
 
-// caughtUp reports whether p's process says it has caught up with the team
-// and is not waiting to compare a folder that came back.
-func caughtUp(p *testPeer) bool {
+// caughtUp reports whether p's process says, in a live.json written after
+// since by a scan that found room/log/, that it has caught up with the team
+// and is not waiting to compare a folder that came back. A live.json from
+// before the folder came back still says synced.
+func caughtUp(p *testPeer, since time.Time) bool {
 	l := readLiveAt(p.cfg.Home)
-	return l.Synced && !l.Rejoining && l.Waiting == 0
+	return l.Time.After(since) && l.FileError == "" && l.Synced && !l.Rejoining && l.Waiting == 0
 }
 
 // emptyDir removes everything inside dir and keeps dir itself.
@@ -298,8 +301,9 @@ func TestStaleFolderComesBack(t *testing.T) {
 				emptyDir(t, a.dir)
 			}
 			waitFor(t, "ana reports the folder missing", func() bool { return a.FileError() == LogMissing })
+			back := time.Now()
 			copyTree(t, saved, a.dir) // git switch back: the committed, older copy
-			waitFor(t, "ana caught up again", func() bool { return a.FileError() == "" && caughtUp(a) })
+			waitFor(t, "ana caught up again", func() bool { return a.FileError() == "" && caughtUp(a, back) })
 			waitFor(t, "ana has the team's versions", func() bool {
 				return a.has("notes.md", "newer notes by ben") && a.has("app/new.txt", "ben's new file") && a.gone("app/gone.txt")
 			})
@@ -332,11 +336,15 @@ func TestStaleFolderComesBack(t *testing.T) {
 			if !contains(a.history("app/gone.txt"), "the team deletes this") {
 				t.Error("ana's copy of the deleted file is not in her history")
 			}
-			if l := a.read(a.ID()); !strings.Contains(l, "collision: 2 copies here were not the team's when room caught up") {
+			if l := a.read(a.ID()); !strings.Contains(l, "out of date: 2 copies here were not the team's when room caught up") {
 				t.Errorf("ana's log does not say what happened:\n%s", l)
 			}
-			if out, _ := Status(a.cfg.Home, a.dir, a.ID(), "", "room", time.Now()); !strings.Contains(out, "copies here were not the team's") {
+			out, _ := Status(a.cfg.Home, a.dir, a.ID(), "ai", "room", time.Now())
+			if !strings.Contains(out, "out-of-date copies set aside") || !strings.Contains(out, "copies here were not the team's") {
 				t.Errorf("ana's status does not say what happened:\n%s", out)
+			}
+			if strings.Contains(out, "collisions (") {
+				t.Errorf("an out-of-date copy is listed as a collision to merge:\n%s", out)
 			}
 		})
 	}

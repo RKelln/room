@@ -106,15 +106,16 @@ func (p *Peer) movedElsewhere(path, sha string) bool {
 }
 
 // noticeText is one log line for notices of one kind (and one author, except
-// for stale copies). The line starts with "collision: " or "undone: ", which
-// is how status finds it.
+// for stale copies). The line starts with "out of date: " or "undone: ",
+// which is how status finds it. Out-of-date copies are not collisions: there
+// is nothing to merge, so they must not be listed with them.
 func noticeText(kind int, ns []notice) string {
 	by := ns[0].by
 	if len(ns) == 1 {
 		n := ns[0]
 		switch kind {
 		case noticeStale:
-			return fmt.Sprintf("collision: room/%s: the copy here was not the team's when room caught up, so the team's version (by %s) is in place. Mine is kept at room/%s", n.path, by, n.kept)
+			return fmt.Sprintf("out of date: room/%s: the copy here was not the team's when room caught up, so the team's version (by %s) is in place. The copy here is kept at room/%s", n.path, by, n.kept)
 		case noticeReverted:
 			return fmt.Sprintf("undone: room/%s: %s put back an earlier version over mine. Mine is kept at room/%s", n.path, by, n.kept)
 		default:
@@ -131,7 +132,7 @@ func noticeText(kind int, ns []notice) string {
 	}
 	switch kind {
 	case noticeStale:
-		return fmt.Sprintf("collision: %d copies here were not the team's when room caught up (%s), so the team's versions are in place. Mine are kept in room/history/", len(ns), list)
+		return fmt.Sprintf("out of date: %d copies here were not the team's when room caught up (%s), so the team's versions are in place. The copies here are kept in room/history/", len(ns), list)
 	case noticeReverted:
 		return fmt.Sprintf("undone: %d of my files put back to earlier versions by %s (%s). Mine are kept in room/history/", len(ns), by, list)
 	default:

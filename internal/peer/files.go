@@ -84,7 +84,16 @@ type stateFile struct {
 	Files map[string]*head `json:"files"`
 	// Rejoin: the folder came back (backFromAway) and room had not caught up
 	// with the team yet, so a restart must not share what is in it either.
-	Rejoin bool `json:"rejoin,omitempty"`
+	// Floor: the versions held before it went away (Peer.floor).
+	Rejoin bool                `json:"rejoin,omitempty"`
+	Floor  map[string]floorVer `json:"floor,omitempty"`
+}
+
+// floorVer is a version by its order alone: enough to tell whether a head is
+// as new as it.
+type floorVer struct {
+	Seq    int64  `json:"seq"`
+	Author string `json:"author"`
 }
 
 // newer reports whether version a (by author aid) beats b (by bid).
@@ -128,6 +137,9 @@ func (p *Peer) loadFiles() {
 		p.files[path] = h
 	}
 	p.rejoining = st.Rejoin
+	if st.Rejoin {
+		p.floor = st.Floor
+	}
 }
 
 func (p *Peer) saveFiles() {
@@ -135,7 +147,7 @@ func (p *Peer) saveFiles() {
 		return
 	}
 	p.saveDirty = false
-	b, err := json.Marshal(stateFile{Room: p.room.ID, Dir: p.cfg.RoomDir, Files: p.files, Rejoin: p.rejoining && !p.synced})
+	b, err := json.Marshal(stateFile{Room: p.room.ID, Dir: p.cfg.RoomDir, Files: p.files, Rejoin: p.rejoining && !p.synced, Floor: p.floor})
 	if err != nil {
 		return
 	}
@@ -213,22 +225,32 @@ func isIgnoreFile(path string) bool {
 func (p *Peer) canPublish() bool {
 	if p.synced {
 		if p.rejoining {
-			p.rejoining = false
+			p.rejoining, p.floor = false, nil
 			p.saveDirty = true
 		}
 		return true
 	}
 	if p.rejoining && p.othersKnown() {
-		// No time limit here: sharing an old copy is what this hold is for.
-		// It ends when the team's state matched ours (synced), or when a
-		// teammate's index has been read and everything it offered has
-		// arrived, or was refused.
-		if !p.indexDone || len(p.incoming) > 0 || time.Since(p.indexAt) < p.cfg.AnnounceEvery {
-			return false
+		// Sharing an old copy is what this hold is for. It ends once every
+		// version this computer had before the folder went away, or a newer
+		// one, has come back from a teammate (floorMet), and the team's state
+		// matched ours (synced, onHave) or a teammate's index has been read
+		// and everything it offered has arrived, or was refused. A newcomer
+		// or a teammate whose folder also came back cannot end it alone.
+		if p.indexDone && len(p.incoming) == 0 && time.Since(p.indexAt) >= p.cfg.AnnounceEvery && p.floorMet() {
+			p.synced = true
+			p.log.Info("caught up with the team", "why", "index read")
+			return true
 		}
-		p.synced = true
-		p.log.Info("caught up with the team", "why", "index read")
-		return true
+		// Nobody online has what this computer had: maybe the whole team
+		// lost it, maybe the ones who have it are away. Wait a while for
+		// them, then share this copy rather than hold it forever.
+		if !p.rejoinHeard.IsZero() && time.Since(p.rejoinHeard) >= p.rejoinWait() {
+			p.synced = true
+			p.log.Warn("publishing local changes", "why", "no teammate online has had what this computer had for "+p.rejoinWait().String())
+			return true
+		}
+		return false
 	}
 	wait := 3 * p.cfg.AnnounceEvery
 	if p.peerSeen {
@@ -275,6 +297,9 @@ func (p *Peer) scanFiles() []wire.Envelope {
 		p.backFromAway()
 	}
 	p.away = false
+	if p.rejoining {
+		p.canPublish() // the hold can end with nothing waiting to be shared
+	}
 	type found struct {
 		path string
 		info fs.FileInfo
@@ -626,6 +651,9 @@ func (p *Peer) onIndex(src uint64, m wire.Msg) {
 	if len(want) > 0 {
 		p.sendTo(src, wire.Msg{T: "want-ver", Paths: want})
 	}
+	if len(m.Index) > 0 {
+		p.indexAt = time.Now() // wanted versions are on their way: canPublish waits a round for them
+	}
 	if m.Last {
 		p.indexDone, p.indexAt = true, time.Now()
 	}
@@ -859,6 +887,11 @@ func (p *Peer) onBlob(src uint64, m wire.Msg) {
 // applyReady applies every ready version as one set, once nothing is still
 // downloading, or once the oldest ready one has waited too long.
 func (p *Peer) applyReady() {
+	if p.blocked != "" && p.incoming[p.blocked] == nil { // replaced, or dropped
+		p.mu.Lock()
+		p.blocked = ""
+		p.mu.Unlock()
+	}
 	if p.away {
 		// Writing into a folder that is not there, or recording a delete as
 		// done because the file cannot be seen, would leave our state wrong
@@ -883,21 +916,28 @@ func (p *Peer) applyReady() {
 	}
 	sort.Strings(ready)
 	changed := false
+	blocked := ""
 	for _, path := range ready {
 		in := p.incoming[path]
 		if err := p.apply(in); err != nil {
 			// Usually a file open in another program (Windows). Try again next round.
-			p.log.Warn("cannot update a file yet", "path", path, "err", err.Error())
+			p.log.Warn("cannot put the team's version in place yet; it may be open in another program", "path", path, "err", err.Error())
+			if blocked == "" {
+				blocked = path
+			}
 			continue
 		}
 		delete(p.incoming, path)
 		changed = true
 	}
+	p.mu.Lock()
+	p.blocked = blocked
+	p.mu.Unlock()
 	if changed {
 		p.filesChanged()
 		p.cleanStaging()
 	}
-	if p.indexDone && len(p.incoming) == 0 && !p.synced {
+	if p.indexDone && len(p.incoming) == 0 && !p.synced && !p.rejoining { // rejoining: canPublish decides
 		p.synced = true
 		p.log.Info("caught up with the team")
 	}

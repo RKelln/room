@@ -43,6 +43,7 @@ type Live struct {
 	Synced    bool              `json:"synced"`               // caught up with the team since starting
 	FileError string            `json:"file_error,omitempty"`
 	Rejoining bool              `json:"rejoining,omitempty"` // room/ came back; not sharing from it until caught up
+	Blocked   string            `json:"blocked,omitempty"`   // a teammate's version that could not be put in place (open in another program?)
 	Progs     map[string]string `json:"progs,omitempty"`     // teammate id -> their program version, from signed manifests
 }
 
@@ -54,7 +55,7 @@ func (p *Peer) writeLive() {
 		}
 	}
 	p.mu.Lock()
-	l := Live{Time: time.Now(), PID: os.Getpid(), Version: p.cfg.Version, Connected: p.connected, LastError: p.lastErr, Online: online, Waiting: len(p.incoming), Skipped: len(p.skipped), FileError: p.fileErr, Synced: p.synced && p.connected, Rejoining: p.rejoining && !p.synced, NotShared: notable(p.skipped)}
+	l := Live{Time: time.Now(), PID: os.Getpid(), Version: p.cfg.Version, Connected: p.connected, LastError: p.lastErr, Online: online, Waiting: len(p.incoming), Skipped: len(p.skipped), FileError: p.fileErr, Synced: p.synced && p.connected, Rejoining: p.rejoining && !p.synced, Blocked: p.blocked, NotShared: notable(p.skipped)}
 	p.mu.Unlock()
 	for id, s := range p.man {
 		// Seq is the clock when it was signed: someone gone for hours is not named.
@@ -484,7 +485,10 @@ func Status(home, roomDir, myID, reader, roomCmd string, now time.Time) (string,
 	if live.FileError != "" {
 		header = append(header, "not sharing: "+live.FileError)
 	} else if running && live.Rejoining {
-		header = append(header, "room/ came back, so nothing in it is shared until room has compared it with a teammate's copy. That happens once a teammate's computer is online; any copy here that differs is kept in room/history/.")
+		header = append(header, "room/ came back, so nothing in it is shared until room has compared it with a teammate's copy. That happens once a teammate who has the team's files is online; any copy here that differs is kept in room/history/. Wait to edit files in room/ until this line goes.")
+	}
+	if running && live.Blocked != "" {
+		header = append(header, fmt.Sprintf("waiting to put the team's version of %s in place: close it if it is open.", "room/"+CleanLine(live.Blocked)))
 	}
 	for _, s := range live.NotShared[:min(len(live.NotShared), 3)] {
 		header = append(header, "not shared from this computer: "+CleanLine(s))
@@ -524,7 +528,7 @@ func Status(home, roomDir, myID, reader, roomCmd string, now time.Time) (string,
 		seenAt[id] = cur.Logs[id]
 	}
 	var asks []LogLine
-	var collisions, undone, fresh []LogLine
+	var collisions, undone, stale, fresh []LogLine
 	newAsks := 0
 	ids := make([]string, 0, len(logs))
 	for id := range logs {
@@ -549,6 +553,8 @@ func Status(home, roomDir, myID, reader, roomCmd string, now time.Time) (string,
 				collisions = append(collisions, l)
 			case id == myID && strings.HasPrefix(l.Text, "undone: "):
 				undone = append(undone, l) // a teammate's sees it as a log line
+			case id == myID && strings.HasPrefix(l.Text, "out of date: "):
+				stale = append(stale, l)
 			case id == myID, askRE.MatchString(l.Text):
 				// my own notes I know about; asks are listed above
 			case taskRE.MatchString(l.Text):
@@ -562,6 +568,7 @@ func Status(home, roomDir, myID, reader, roomCmd string, now time.Time) (string,
 	sort.SliceStable(fresh, func(i, j int) bool { return fresh[i].Time < fresh[j].Time })
 	sort.SliceStable(collisions, func(i, j int) bool { return collisions[i].Time < collisions[j].Time })
 	sort.SliceStable(undone, func(i, j int) bool { return undone[i].Time < undone[j].Time })
+	sort.SliceStable(stale, func(i, j int) bool { return stale[i].Time < stale[j].Time })
 
 	// Files changed by others since last time.
 	heads := readHeads(home)
@@ -670,7 +677,7 @@ func Status(home, roomDir, myID, reader, roomCmd string, now time.Time) (string,
 		}
 	}
 	forMe = append(forMe, forMeOld...)
-	if !first && len(collisions)+len(undone)+newAsks+newTasks+len(changed)+len(fresh) == 0 {
+	if !first && len(collisions)+len(undone)+len(stale)+newAsks+newTasks+len(changed)+len(fresh) == 0 {
 		since := "last time"
 		if !cur.When.IsZero() {
 			since = cur.When.Format("15:04")
@@ -688,6 +695,7 @@ func Status(home, roomDir, myID, reader, roomCmd string, now time.Time) (string,
 		out = append(out, fmt.Sprintf("first status %s: %d shared files, %d logs. From now on this lists only what is new.", who, live2, len(logs)))
 	}
 	section("collisions (read both versions, merge into one file, then log \"merged <file>\"):", strs(collisions), 6, true, "Read room/log/.")
+	section("out-of-date copies set aside when room caught up (the team's version is in place; nothing to merge, unless your person edited the copy here after room/ came back):", strs(stale), 3, true, "Read room/log/.")
 	section("your work undone by a teammate (tell your person; if it was a mistake, copy yours back from room/history/):", strs(undone), 6, true, "Read room/log/.")
 	section(fmt.Sprintf("tasks for %s (tell your person; when they say one is finished: %s done --agent ai <tag> \"where it is\"):", myName, roomCmd), forMe, 6, false, fmt.Sprintf("Run: %s task", roomCmd))
 	var askLines []string

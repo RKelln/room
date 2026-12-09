@@ -294,10 +294,14 @@ func cmdJoin(args []string) error {
 	_, logErr := os.Stat(filepath.Join(c.Dir, "log"))
 	freshFolder := logErr != nil
 	existing := 0
+	rejoin := false
 	if freshFolder {
 		existing = countFiles(c.Dir) // about to be shared with people who may not have them
-		// Whatever was remembered about this folder no longer holds.
-		os.Remove(filepath.Join(home(), "state.json"))
+		// Whatever was remembered about this folder no longer holds; if this
+		// computer has been in the room, what is here may be an old copy.
+		if rejoin, err = peer.ForgetFolder(home(), c.Code, c.Dir); err != nil {
+			return cannot(home(), err)
+		}
 	}
 	if err := os.MkdirAll(filepath.Join(c.Dir, "log"), 0o755); err != nil {
 		return cannot(c.Dir, err)
@@ -390,7 +394,10 @@ func cmdJoin(args []string) error {
 	if earlier != "" {
 		fmt.Printf("The earlier room's folder is now %s. Nothing in it was deleted, and none of it is shared with this team.\n", earlier)
 	}
-	if existing > 0 {
+	switch {
+	case existing > 0 && rejoin:
+		fmt.Printf("Note: room/ already had %d file(s), maybe an old copy. Nothing in it is shared until room has caught up with a teammate; where the team's version differs, theirs takes its place and the copy here is kept in room/history/.\n", existing)
+	case existing > 0:
 		fmt.Printf("Note: room/ already had %d file(s). They are now shared with the team. Where the team already had a file of the same name, theirs stays and yours is in room/history/.\n", existing)
 	}
 	for _, n := range gitNotes {

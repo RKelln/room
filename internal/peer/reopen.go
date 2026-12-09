@@ -13,11 +13,16 @@ package peer
 // versions win, and nothing here is shared until room has caught up.
 
 import (
+	"encoding/json"
 	"errors"
 	"io/fs"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/RKelln/room/internal/keys"
+	"github.com/RKelln/room/internal/wire"
 )
 
 // LogMissing is the file error while room/log/ cannot be found.
@@ -84,11 +89,12 @@ func (p *Peer) reopenIfReplaced() bool {
 // My own log is the same: scanOwn will not sign one shorter than, or
 // different from, what I last shared, and gets mine back from a teammate.
 func (p *Peer) backFromAway() {
+	p.floor = addFloor(p.floor, p.files)
 	p.files = map[string]*head{}
 	p.filesChanged()
 	p.rejoining = true
 	p.synced = false
-	p.indexDone = false
+	p.indexDone, p.rejoinHeard = false, time.Time{}
 	p.askedIdx = map[uint64]time.Time{}
 	p.sessionStart = time.Now()
 	p.candHash = map[string]candidate{}
@@ -105,4 +111,102 @@ func (p *Peer) othersKnown() bool {
 		}
 	}
 	return false
+}
+
+// ForgetFolder is for `join` on a folder without log/: what was remembered
+// about the folder no longer holds, so the saved heads go. If this computer
+// has been in the room before (it holds a manifest for it), what is in the
+// folder may be an old copy, so the saved state says so and room holds it
+// back until it has caught up, as New does when it finds log/ missing.
+// It reports whether that hold was set.
+func ForgetFolder(home, code, roomDir string) (rejoin bool, err error) {
+	path := filepath.Join(home, "state.json")
+	room, err := keys.DeriveRoom(code)
+	if err != nil {
+		return false, err
+	}
+	if !knowsRoom(home, room) {
+		if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return false, err
+		}
+		return false, nil
+	}
+	b, err := json.Marshal(stateFile{Room: room.ID, Dir: roomDir, Rejoin: true, Floor: readFloor(home, room.ID)})
+	if err != nil {
+		return false, err
+	}
+	return true, os.WriteFile(path, b, 0o600)
+}
+
+// knowsRoom reports whether home holds a verified manifest for room: this
+// computer has been in it.
+func knowsRoom(home string, room *keys.Room) bool {
+	entries, _ := os.ReadDir(filepath.Join(home, "manifests"))
+	for _, e := range entries {
+		b, err := os.ReadFile(filepath.Join(home, "manifests", e.Name()))
+		if err != nil {
+			continue
+		}
+		var env wire.Envelope
+		if json.Unmarshal(b, &env) != nil {
+			continue
+		}
+		if _, id, err := wire.VerifyManifest(env, room.ID); err == nil && id+".json" == e.Name() {
+			return true
+		}
+	}
+	return false
+}
+
+// addFloor adds heads to floor, keeping the newer version of each path.
+func addFloor(floor map[string]floorVer, heads map[string]*head) map[string]floorVer {
+	if floor == nil {
+		floor = map[string]floorVer{}
+	}
+	for path, h := range heads {
+		f, ok := floor[path]
+		if !ok || newer(h.v, h.author, wire.FileVer{Seq: f.Seq}, f.Author) {
+			floor[path] = floorVer{Seq: h.v.Seq, Author: h.author}
+		}
+	}
+	return floor
+}
+
+// readFloor is the floor for a folder starting over: the heads in the saved
+// state, with any floor it already carried, before the state is forgotten.
+func readFloor(home, roomID string) map[string]floorVer {
+	b, err := os.ReadFile(filepath.Join(home, "state.json"))
+	if err != nil {
+		return nil
+	}
+	var st stateFile
+	if json.Unmarshal(b, &st) != nil || st.Room != roomID {
+		return nil
+	}
+	heads := map[string]*head{}
+	for path, h := range st.Files {
+		if h == nil {
+			continue
+		}
+		if v, id, err := wire.VerifyFileVer(h.Env, roomID); err == nil && v.Path == path {
+			heads[path] = &head{v: v, author: id}
+		}
+	}
+	floor := map[string]floorVer{}
+	for path, f := range st.Floor {
+		floor[path] = f
+	}
+	return addFloor(floor, heads)
+}
+
+// floorMet reports whether every version this computer held before the
+// folder went away, or a newer one, is applied here again.
+func (p *Peer) floorMet() bool {
+	for path, f := range p.floor {
+		h := p.files[path]
+		if h == nil || newer(wire.FileVer{Seq: f.Seq}, f.Author, h.v, h.author) {
+			return false
+		}
+	}
+	return true
 }

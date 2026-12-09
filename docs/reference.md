@@ -5,7 +5,7 @@
 | Command | Notes |
 |---|---|
 | `room join <code> --as <name>` | run once, in the project folder. Options below. |
-| `room status [--agent ai]` | at most 40 lines of what changed since that reader last ran it: connection, collisions, this person's work a teammate undid (an earlier version brought back, or a recent version deleted, by someone who had theirs), this person's open tasks (new ones first), open asks, other people's tasks that are new since last time (and a count of the rest), changed files, new log lines, owners, files not being shared and why |
+| `room status [--agent ai]` | at most 40 lines of what changed since that reader last ran it: connection, collisions, copies here that were out of date when room caught up (nothing to merge), this person's work a teammate undid (an earlier version brought back, or a recent version deleted, by someone who had theirs), this person's open tasks (new ones first), open asks, other people's tasks that are new since last time (and a count of the rest), changed files, new log lines, owners, files not being shared and why |
 | `room who` | the room as it stands; keeps no place. A person's last line is not proof they are still there. |
 | `room log "text" [--agent ai]` | adds a line to your own log and prints it |
 | `room ask "question" [--agent ai]` | logs an ask with a tag such as `dev-2`; a log line saying `re dev-2` answers it |
@@ -77,7 +77,9 @@ A `.gitignore` or `.roomignore` inside `room/` decides what the whole team share
 
 If more than 10 shared files, and more than half of them, vanish at once, room stops sharing changes and says so.
 
-If `room/log/` goes missing while room runs (the folder moved or was removed, a `git switch`), room shares nothing until it is back, then takes the folder that came back as a possibly old copy, as on a fresh join: nothing from it is shared until room has caught up with a teammate, the team's version replaces any file that differs (the copy that was there goes to `room/history/`, with one collision line in the log), a file the team deleted is not brought back, and the person's own log is fetched back from a teammate rather than shared shorter. The same applies when room starts on a folder without `log/` on a computer that has been in the room before. A folder marked as another room's is never taken.
+If `room/log/` goes missing while room runs (the folder moved or was removed, a `git switch`), room shares nothing until it is back, then takes the folder that came back as a possibly old copy, as on a fresh join: nothing from it is shared until room has caught up with a teammate who has everything this computer had before (a newcomer, or a teammate whose folder also came back, is not enough), the team's version replaces any file that differs (the copy that was there goes to `room/history/`, with one "out of date" line in the log, not a collision: there is nothing to merge), a file the team deleted is not brought back, and the person's own log is fetched back from a teammate rather than shared shorter. If no teammate online has that for 10 minutes, room shares the copy here after all. The same applies when room starts, or `room join` runs, on a folder without `log/` on a computer that has been in the room before.
+
+This is detected only while room runs, or when room finds `log/` missing at start. A folder emptied and refilled with `log/` while room is stopped, or with `log/` put back before room looked, cannot be told from new work: its differences are shared as edits, and teammates get collisions to merge. A folder marked as another room's is never taken.
 
 ## Limits
 

@@ -135,27 +135,33 @@ type Peer struct {
 	// teammates who did not have all of it.
 	ownRepair bool
 	ownMisses int
+	ownHeard  time.Time       // when a teammate was first heard during this repair
 	ctx       context.Context // the current session's
 
 	// Shared files (files.go).
-	files        map[string]*head // path -> applied version
-	fold         map[string]string
-	stateHash    string
-	saveDirty    bool
-	incoming     map[string]*incoming
-	fetches      map[string]*fetch
-	jobs         []*sendJob
-	askedIdx     map[uint64]time.Time
-	servedIdx    map[uint64]time.Time
-	candHash     map[string]candidate
-	lastCands    string
-	ignore       *safepath.Ignore
-	newVers      []wire.Envelope // published during apply, to broadcast
-	notices      []notice        // lines for my log about my files, waiting to be written (notice.go)
-	synced       bool
-	peerSeen     bool
-	indexDone    bool
-	indexAt      time.Time // when indexDone was last set
+	files     map[string]*head // path -> applied version
+	fold      map[string]string
+	stateHash string
+	saveDirty bool
+	incoming  map[string]*incoming
+	fetches   map[string]*fetch
+	jobs      []*sendJob
+	askedIdx  map[uint64]time.Time
+	servedIdx map[uint64]time.Time
+	candHash  map[string]candidate
+	lastCands string
+	ignore    *safepath.Ignore
+	newVers   []wire.Envelope // published during apply, to broadcast
+	notices   []notice        // lines for my log about my files, waiting to be written (notice.go)
+	synced    bool
+	peerSeen  bool
+	indexDone bool
+	indexAt   time.Time // when an index page last arrived
+	// While rejoining (reopen.go): the versions this computer held before
+	// the folder went away, which a teammate must have given back before
+	// room counts as caught up; and when a teammate was first heard.
+	floor        map[string]floorVer
+	rejoinHeard  time.Time
 	sessionStart time.Time
 
 	mu        sync.Mutex
@@ -164,6 +170,7 @@ type Peer struct {
 	skipped   map[string]string
 	fileErr   string
 	lastErr   string
+	blocked   string // an arrived version that could not be put in place last round
 }
 
 const maxBackoff = 8 * time.Second
@@ -215,13 +222,16 @@ func New(cfg Config) (*Peer, error) {
 		incoming: map[string]*incoming{}, fetches: map[string]*fetch{}, candHash: map[string]candidate{},
 	}
 	p.loadManifests()
+	var floor map[string]floorVer
 	if fresh {
+		floor = readFloor(cfg.Home, room.ID)
 		os.Remove(p.statePath())
 	}
 	p.loadFiles()
-	if _, known := p.man[p.id]; fresh && known {
-		// I have been in this room, so what is here may be an old copy.
-		p.rejoining = true
+	if fresh && len(p.man) > 0 {
+		// This computer has been in the room, so what is here may be an old
+		// copy (join does the same: ForgetFolder).
+		p.rejoining, p.floor = true, floor
 	}
 	return p, nil
 }
@@ -658,10 +668,10 @@ func (p *Peer) scanOwn() bool {
 		// set aside my real log. Get mine back from one of them (onData)
 		// unless none has it.
 		if !p.ownRepair {
-			p.ownRepair, p.ownMisses = true, 0
+			p.ownRepair, p.ownMisses, p.ownHeard = true, 0, time.Time{}
 			p.log.Warn("my log here is not the one I shared; getting mine back from a teammate", "here", len(b), "shared", own.m.LogLen)
 		}
-		if p.ownMisses < ownRepairTries {
+		if !p.ownGiveUp() {
 			return false
 		}
 		p.log.Warn("no teammate has my log; sharing the one here", "here", len(b), "shared", own.m.LogLen)
@@ -680,9 +690,28 @@ func (p *Peer) scanOwn() bool {
 	return true
 }
 
-// ownRepairTries is how many teammates' announcements without my whole log
-// scanOwn waits through before it gives up getting mine back.
+// ownRepairTries is how many announcements from teammates who hold part of
+// my log, but not all of it, scanOwn waits through before it gives up
+// getting mine back; and not before teammates have been online for a minute.
 const ownRepairTries = 6
+
+// ownGiveUp reports whether scanOwn should stop waiting for my log and sign
+// the one here. Teammates who never had any of my log do not count as
+// misses; if only they are online, room waits rejoinWait from when it first
+// heard one, then shares what is here, so a team where nobody has my log
+// still hears from me.
+func (p *Peer) ownGiveUp() bool {
+	if p.ownHeard.IsZero() {
+		return false // nobody heard yet: nothing to give up on
+	}
+	waited := time.Since(p.ownHeard)
+	return p.ownMisses >= ownRepairTries && waited >= 12*p.cfg.AnnounceEvery || waited >= p.rejoinWait()
+}
+
+// rejoinWait is how long a folder that came back, or a log of mine that is
+// short, waits on the teammates online when none of them has what this
+// computer had, before sharing what is here: ten minutes at the usual pace.
+func (p *Peer) rejoinWait() time.Duration { return 120 * p.cfg.AnnounceEvery }
 
 // extends reports whether log b starts with the log m describes.
 func extends(b []byte, m wire.Manifest) bool {
@@ -828,7 +857,10 @@ func (p *Peer) onFrame(ctx context.Context, frame []byte) {
 
 func (p *Peer) onHave(ctx context.Context, src uint64, msg wire.Msg) {
 	switch {
-	case msg.State == p.stateHash:
+	case msg.State == p.stateHash && (!p.rejoining || p.floorMet()):
+		// While rejoining my heads start empty, so a teammate who has little
+		// or nothing (a newcomer, someone whose folder also came back) can
+		// match without having what I had: that is not caught up (floorMet).
 		if !p.synced {
 			p.synced = true
 			p.log.Info("caught up with the team")
@@ -837,9 +869,18 @@ func (p *Peer) onHave(ctx context.Context, src uint64, msg wire.Msg) {
 		p.askedIdx[src] = time.Now()
 		p.send(ctx, src, wire.Msg{T: "want-index"})
 	}
+	if p.rejoining && !p.synced && p.rejoinHeard.IsZero() {
+		p.rejoinHeard = time.Now()
+	}
 	if p.ownRepair && !p.away {
 		own := p.man[p.id]
+		if p.ownHeard.IsZero() {
+			p.ownHeard = time.Now()
+		}
 		switch {
+		case msg.Held[p.id] == 0:
+			// Never had any of my log (a newcomer, a teammate whose folder
+			// also came back): says nothing about whether mine is out there.
 		case msg.Held[p.id] < own.m.LogLen:
 			p.ownMisses++
 		case p.pending[p.id] == nil || time.Since(p.pending[p.id].since) >= p.cfg.WantTimeout:
