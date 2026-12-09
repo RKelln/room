@@ -17,11 +17,14 @@
 | `room claim <folder> [--release] [--agent ai]` | soft ownership, recorded in your log and under "Who owns what" in `room/page.md` |
 | `room run [--foreground]` | restart the background process, or run it in the terminal |
 | `room doctor [--report]` | checks everything in order and stops at the first failure with the next step |
+| `room bug "what went wrong" [--doctor] [--send] [--agent ai]` | a report about room itself for whoever runs the relay. Shows the whole report and asks before sending; without a person to answer (an agent's command) it sends nothing and says to add `--send` once the person agrees. `--doctor` adds the last `doctor --report` file. Works only if the relay takes reports. |
 | `room leave` | stops room and removes its instructions and its files in `~/.room`; `room/` stays. On Windows the running program must be deleted by hand. |
 | `room relay`, `room mint <n>` | see [hosting](hosting.md) |
 | `room version`, `room help` | |
 
 `doctor --report` writes one file to hand to whoever is helping. It holds no team code, keys or file contents. It does hold your name, folder path, relay address, file names in `room/` and the end of the log.
+
+`bug` sends what it shows: your words, your name, the program's version and system, whether room is connected (with the last error), and the doctor report if you added `--doctor`. It goes to the relay over the same connection security as the room's address (TLS for `wss://`), but it is not encrypted with the team code: the relay's operator reads it. Up to 10 reports a room an hour.
 
 ## join
 

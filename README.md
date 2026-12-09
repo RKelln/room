@@ -120,6 +120,7 @@ room join <team code> --as <name> --relay wss://relay.example.org
 | `room take <tag>` / `room drop <tag>` | say you are doing a task, or not after all |
 | `room done <tag> ["where it is"]` | mark a task finished |
 | `room doctor` | find out why something is wrong |
+| `room bug "what went wrong"` | tell whoever runs the relay; shows the report first |
 | `room leave` | stop and remove room; `room/` stays |
 
 `join` also writes short instructions into the project's `AGENTS.md` and `CLAUDE.md`, so a coding agent opened there knows how to work in the shared folder. Agents add `--agent ai` to their commands.

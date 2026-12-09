@@ -49,6 +49,7 @@ You write into the room under your person's name, and teammates will read it as 
 {{ROOM}} drop --agent ai dev-3                say they are not, after all
 {{ROOM}} done --agent ai dev-3 "room/where"   mark it finished, saying where the result is
 {{ROOM}} doctor                               check the connection if something seems stuck
+{{ROOM}} bug --agent ai "what went wrong"     only when your person wants to report a problem with room itself
 ```
 
 `log` prints `logged:` and `claim` says what is yours. Read what they print after that: they tell you when a file you named is not where teammates can see it.

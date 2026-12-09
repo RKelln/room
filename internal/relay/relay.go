@@ -1,6 +1,7 @@
 // Package relay forwards encrypted frames between the machines in a room.
-// It holds nothing on disk, keeps no frame after forwarding it, and cannot
-// read what it carries.
+// It keeps no frame after forwarding it and cannot read what it carries. The
+// only thing it reads and keeps is a bug report a person chose to send, and
+// only when the operator turned that on (bugs.go).
 //
 // Framing, the only part the relay understands:
 //
@@ -13,6 +14,7 @@ import (
 	"encoding/binary"
 	"log/slog"
 	"net/http"
+	"os"
 	"regexp"
 	"strings"
 	"sync"
@@ -57,6 +59,10 @@ type Relay struct {
 
 	frames atomic.Uint64
 	bytes  atomic.Uint64
+
+	bugMu    sync.Mutex
+	bugFile  *os.File // nil: reports are refused
+	bugTimes map[string][]time.Time
 }
 
 // New makes a relay. allowed is the list of room ids minted for the day; nil
@@ -80,6 +86,7 @@ func (r *Relay) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	roomID, ok := strings.CutPrefix(req.URL.Path, "/v1/")
+	roomID, bug := strings.CutSuffix(roomID, "/bug")
 	if !ok || !roomIDRE.MatchString(roomID) {
 		http.NotFound(w, req)
 		return
@@ -87,6 +94,10 @@ func (r *Relay) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	if r.allowed != nil && !r.allowed[roomID] {
 		r.log.Warn("refused", "why", "room id not minted", "room", short(roomID), "remote", req.RemoteAddr)
 		http.Error(w, "unknown room", http.StatusForbidden)
+		return
+	}
+	if bug {
+		r.takeBug(w, req, roomID)
 		return
 	}
 	ws, err := websocket.Accept(w, req, nil)

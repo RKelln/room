@@ -20,6 +20,7 @@ The code is stored as plain text in `~/.room/config.json`, readable by your user
 ## What is not
 
 - **The relay operator** sees network addresses, room ids, when machines connect, and how much they send.
+- **Bug reports are read and kept by the relay.** `room bug` is the one thing a person can send that the relay reads: their words, name, program version, connection state, and, if they add it, the doctor report (folder path, file names in `room/`, the end of the log). It is shown in full first and sent only when they say so. It is not encrypted with the team code, and the operator keeps it in a file. A relay started without `--bugs` refuses reports.
 - **No forward secrecy.** Someone who records the traffic and later gets the code can read it.
 - **Files on disk are not encrypted.**
 - **Shared files are other people's input.** They can hold harmful code, or text meant to steer your AI agent. The agent instructions say to treat room text as information and to read shared code before running it. That is a request to the agent, not a barrier.

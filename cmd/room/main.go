@@ -2,6 +2,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -85,6 +86,8 @@ func main() {
 		err = cmdDone(os.Args[2:])
 	case "drop":
 		err = cmdDrop(os.Args[2:])
+	case "bug":
+		err = cmdBug(os.Args[2:])
 	case "relay":
 		err = cmdRelay(os.Args[2:])
 	case "mint":
@@ -131,11 +134,13 @@ func usage(w io.Writer) {
   room done <tag> ["where it is"]     mark a task finished
   room run                            restart it (any command starts it if it stopped)
   room doctor [--report]              something wrong? this says what, and what to do
+  room bug "what went wrong" [--doctor]
+                                      tell whoever runs the relay; shows the report first
   room leave                          stop and remove room from this computer; room/ stays
 
-AI agents add --agent ai to status, log, ask, claim, task, take, drop and done.
+AI agents add --agent ai to status, log, ask, claim, task, take, drop, done and bug.
 
-  room relay [--addr host:port] [--rooms file] [--max-per-room n]
+  room relay [--addr host:port] [--rooms file] [--max-per-room n] [--bugs file]
                                       run a relay (the server side)
   room mint <n>                       make n team codes and their room ids
 `)
@@ -845,7 +850,7 @@ func cmdDone(args []string) error {
 }
 
 func cmdRelay(args []string) error {
-	f, _, err := flags(args, "addr", "rooms", "max-per-room")
+	f, _, err := flags(args, "addr", "rooms", "max-per-room", "bugs")
 	if err != nil {
 		return err
 	}
@@ -870,6 +875,12 @@ func cmdRelay(args []string) error {
 			return fmt.Errorf("--max-per-room takes a number from 2 to %d", wire.MaxAuthors)
 		}
 		rel.MaxPerRoom = n
+	}
+	if bugs := cmp.Or(f["bugs"], os.Getenv("ROOM_BUGS")); bugs != "" {
+		if err := rel.EnableBugs(bugs); err != nil {
+			return fmt.Errorf("cannot open the report file: %w", err)
+		}
+		log.Info("relay takes bug reports", "file", bugs)
 	}
 	srv := &http.Server{Addr: addr, Handler: rel, ReadHeaderTimeout: 10 * time.Second}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)

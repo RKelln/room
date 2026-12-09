@@ -40,6 +40,9 @@ room relay --addr 127.0.0.1:8765 --rooms rooms.txt
 | `--addr` | `127.0.0.1:8765` | where to listen |
 | `--rooms` | none | file of room ids to accept, one per line; `#` starts a comment. Without it, `ROOM_IDS` (ids separated by commas or new lines) is used if set |
 | `--max-per-room` | 32 | computers connected to one room at once, 2 to 64 |
+| `--bugs` | none | take bug reports (`room bug`) into this file, one JSON line each. Without it, `ROOM_BUGS` is used if set; with neither, reports are refused |
+
+**Bug reports** let people without an account anywhere tell you room misbehaved. Each line has an id (the number the sender was shown), the time, the first 8 characters of the room id, and what they sent. Reports come only from allowed rooms, at most 10 a room and 100 in all an hour, 64 KB each, and none once the file passes 100 MB. The file is created readable by the relay's user only. Read it with `jq . bugs.jsonl`, or `jq -r .doctor` for one report's attachment. Anything a person sends is theirs: delete the file when the event is over.
 
 **Always use `--rooms` or `ROOM_IDS` on a relay the internet can reach.** Without it, anyone who finds the relay can use it. The file is read once, at startup: restart after changing it.
 
