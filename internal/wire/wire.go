@@ -42,6 +42,12 @@ const (
 	PageBudget = 40 << 10
 	// MaxPerMsg caps list lengths in one message, before anything else looks.
 	MaxPerMsg = 2000
+
+	// CloseRoomClosed is the WebSocket close status the relay sends to the
+	// connections of a room the operator has closed for good. Peers retire
+	// on this status only; every other close is waited out. A handshake to a
+	// closed room is answered with HTTP 410 Gone, which older peers know.
+	CloseRoomClosed = 4410
 )
 
 // Refusal codes. They appear in the log file and in `room doctor`.

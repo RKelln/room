@@ -98,10 +98,11 @@ up() {
 	echo "building room -> $bin"
 	(cd "$root" && go build -o "$bin" ./cmd/room)
 
+	rm -f "$dir/closed.txt" # a folder used before starts with the room open
 	code=$("$bin" mint 1 2> "$dir/rooms.txt")
 	echo "team code: $code"
 
-	"$bin" relay --addr "127.0.0.1:$port" --rooms "$dir/rooms.txt" > "$dir/relay.log" 2>&1 &
+	"$bin" relay --addr "127.0.0.1:$port" --rooms "$dir/rooms.txt" --closed "$dir/closed.txt" > "$dir/relay.log" 2>&1 &
 	echo $! > "$pidfile"
 	sleep 1
 	kill -0 "$(cat "$pidfile")" 2>/dev/null || {
@@ -169,6 +170,7 @@ up() {
 	echo "  cd $(peer_dir 2) && ROOM_HOME=$(peer_home 2) $bin status --agent ai"
 	echo
 	echo "check it from files: $me check --dir $dir"
+	echo "close the room:      $bin close all --closed $dir/closed.txt"
 	echo "stop it:             $me down  --dir $dir"
 }
 

@@ -92,6 +92,8 @@ func main() {
 		err = cmdRelay(os.Args[2:])
 	case "mint":
 		err = cmdMint(os.Args[2:])
+	case "close":
+		err = cmdClose(os.Args[2:])
 	case "version":
 		fmt.Println("room", version)
 	default:
@@ -141,8 +143,10 @@ func usage(w io.Writer) {
 AI agents add --agent ai to status, log, ask, claim, task, take, drop, done and bug.
 
   room relay [--addr host:port] [--rooms file] [--max-per-room n] [--bugs file]
-                                      run a relay (the server side)
+             [--closed file]          run a relay (the server side)
   room mint <n>                       make n team codes and their room ids
+  room close <team code|room id|all> --closed <file>
+                                      close rooms for good, on the relay's server
 `)
 }
 
@@ -860,7 +864,7 @@ func cmdDone(args []string) error {
 }
 
 func cmdRelay(args []string) error {
-	f, _, err := flags(args, "addr", "rooms", "max-per-room", "bugs")
+	f, _, err := flags(args, "addr", "rooms", "max-per-room", "bugs", "closed")
 	if err != nil {
 		return err
 	}
@@ -895,6 +899,12 @@ func cmdRelay(args []string) error {
 	srv := &http.Server{Addr: addr, Handler: rel, ReadHeaderTimeout: 10 * time.Second}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	if closed := cmp.Or(f["closed"], os.Getenv("ROOM_CLOSED")); closed != "" {
+		if err := rel.WatchClosed(ctx, closed, relay.ClosedEvery); err != nil {
+			return fmt.Errorf("cannot read the closed file: %w", err)
+		}
+		log.Info("relay closes the rooms listed in a file", "file", closed)
+	}
 	go func() {
 		<-ctx.Done()
 		srv.Close()

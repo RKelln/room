@@ -41,6 +41,8 @@ type conn struct {
 	send   chan []byte
 	done   chan struct{}
 	cancel context.CancelFunc
+
+	roomClosed atomic.Bool // ended because the operator closed the room
 }
 
 // Relay is an http.Handler.
@@ -52,9 +54,11 @@ type Relay struct {
 	log     *slog.Logger
 	allowed map[string]bool // nil means any well-formed room id
 
-	mu    sync.Mutex
-	rooms map[string]map[uint64]*conn
-	next  atomic.Uint64
+	mu        sync.Mutex
+	rooms     map[string]map[uint64]*conn
+	next      atomic.Uint64
+	closed    map[string]bool // rooms the operator closed (closed.go)
+	closedAll bool
 
 	frames atomic.Uint64
 	bytes  atomic.Uint64
@@ -90,6 +94,11 @@ func (r *Relay) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		http.NotFound(w, req)
 		return
 	}
+	if !bug && r.isClosed(roomID) {
+		r.log.Info("refused", "why", "room closed", "room", short(roomID))
+		refuseClosed(w)
+		return
+	}
 	if r.allowed != nil && !r.allowed[roomID] {
 		r.log.Warn("refused", "why", "room id not minted", "room", short(roomID), "remote", req.RemoteAddr)
 		http.Error(w, "unknown room", http.StatusForbidden)
@@ -109,9 +118,14 @@ func (r *Relay) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	ctx, cancel := context.WithCancel(req.Context())
 	defer cancel()
 	c := &conn{id: r.next.Add(1), ws: ws, send: make(chan []byte, sendQueue), done: make(chan struct{}), cancel: cancel}
-	if !r.add(roomID, c) {
+	switch r.add(roomID, c) {
+	case addFull:
 		r.log.Warn("refused", "why", "room full", "room", short(roomID))
 		ws.Close(websocket.StatusTryAgainLater, "room is full")
+		return
+	case addClosed: // closed between the check above and now
+		r.log.Info("refused", "why", "room closed", "room", short(roomID))
+		ws.Close(websocket.StatusCode(wire.CloseRoomClosed), "room closed")
 		return
 	}
 	start := time.Now()
@@ -158,9 +172,12 @@ func (r *Relay) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	for {
 		typ, b, err := ws.Read(ctx)
 		if err != nil {
-			if ctx.Err() != nil {
+			switch {
+			case c.roomClosed.Load():
+				reason = "room closed"
+			case ctx.Err() != nil:
 				reason = "dropped"
-			} else {
+			default:
 				reason = "read: " + err.Error()
 			}
 			return
@@ -200,19 +217,28 @@ func (r *Relay) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	}
 }
 
-func (r *Relay) add(roomID string, c *conn) bool {
+const (
+	addOK = iota
+	addFull
+	addClosed
+)
+
+func (r *Relay) add(roomID string, c *conn) int {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if r.isClosedLocked(roomID) {
+		return addClosed
+	}
 	m := r.rooms[roomID]
 	if m == nil {
 		m = map[uint64]*conn{}
 		r.rooms[roomID] = m
 	}
 	if len(m) >= r.MaxPerRoom {
-		return false
+		return addFull
 	}
 	m[c.id] = c
-	return true
+	return addOK
 }
 
 func (r *Relay) remove(roomID string, c *conn) {

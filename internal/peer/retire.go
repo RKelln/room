@@ -3,13 +3,15 @@ package peer
 // When a room is over, the program must not go on for ever on a laptop whose
 // owner has forgotten it. Two ways it learns that:
 //
-//   - The operator closes the room: the relay's address answers the
-//     connection with 410 Gone. Any web server can send that.
+//   - The operator closes the room: the relay ends a live connection with
+//     close status wire.CloseRoomClosed, and answers new ones with 410 Gone.
+//     Any web server can send the 410, so a relay that has gone still can.
 //   - Nothing answers: the room has not been reached for RetireAfter, and
 //     has failed for a while now, in this run, too.
 //
-// Anything else (refused, unreachable, a sign-in page, a restart) is waited
-// out. The caller decides what retiring means.
+// Anything else (refused, unreachable, a sign-in page, a full room, a restart,
+// any other close) is waited out. The caller decides what retiring means:
+// cmd/room stops, removes its instructions, and keeps the git exclude line.
 
 import (
 	"errors"

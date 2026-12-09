@@ -99,7 +99,7 @@ Everyone in a room should run the same version. Each computer's signed note of w
 
 There is no system service and nothing starts at boot. A background process keeps `room/` in step. Any command starts it again if it has stopped, and restarts it after a newer version is installed.
 
-It **retires** (stops, removes its instructions and guide, stays stopped; your files stay, and git still leaves `room/` out of commits) when the relay answers `410 Gone`, or when the room has not been reached for 7 days and attempts have been failing for 5 minutes. `join` revives it. A refused code, a sign-in page or a relay restart is waited out. While the relay is unreachable, attempts slow to one every 5 minutes after 12 hours.
+It **retires** (stops, removes its instructions and guide, stays stopped; your files stay, and git still leaves `room/` out of commits) when the relay closes the room (it answers `410 Gone`, or ends the connection with WebSocket close status 4410), or when the room has not been reached for 7 days and attempts have been failing for 5 minutes. `join` revives it. A refused code, a full room, a sign-in page, a relay restart or any other close is waited out. `room leave` is the full cleanup. While the relay is unreachable, attempts slow to one every 5 minutes after 12 hours.
 
 ## Environment variables
 
@@ -108,6 +108,7 @@ It **retires** (stops, removes its instructions and guide, stays stopped; your f
 | `ROOM_HOME` | state folder, default `~/.room` |
 | `ROOM_RELAY` | relay address for `join` |
 | `ROOM_IDS` | room ids `room relay` accepts, when there is no `--rooms` file |
+| `ROOM_BUGS`, `ROOM_CLOSED` | `room relay`'s report file and closed file, when there is no `--bugs` or `--closed` |
 | `ROOM_DEBUG=1` | more detail in the log |
 | `ROOM_NO_AUTOSTART=1` | commands do not start the background process |
 | `ROOM_BASE_URL` | installers download from here instead (for testing) |

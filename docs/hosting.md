@@ -41,10 +41,11 @@ room relay --addr 127.0.0.1:8765 --rooms rooms.txt
 | `--rooms` | none | file of room ids to accept, one per line; `#` starts a comment. Without it, `ROOM_IDS` (ids separated by commas or new lines) is used if set |
 | `--max-per-room` | 32 | computers connected to one room at once, 2 to 64 |
 | `--bugs` | none | take bug reports (`room bug`) into this file, one JSON line each. Without it, `ROOM_BUGS` is used if set; with neither, reports are refused |
+| `--closed` | none | file of rooms that are closed for good, read again every 2 seconds; see [Close a room](#close-a-room). Without it, `ROOM_CLOSED` is used if set. The file need not exist yet |
 
 **Bug reports** let people without an account anywhere tell you room misbehaved. Each line has an id (the number the sender was shown), the time, the first 8 characters of the room id, and what they sent. Reports come only from rooms on the `--rooms` list (from any room id if there is no list), at most 10 a room and 100 in all an hour, 64 KB each, and none once the file passes 100 MB. The file is created readable by the relay's user only, who must be able to write where it is. Control characters other than line breaks and tabs are removed, so printing a report cannot change your terminal. It is opened for each report, so it can be moved or deleted while the relay runs. Read it with `jq . bugs.jsonl`, or `jq -r .doctor` for one report's attachment. Anything a person sends is theirs: delete the file when the event is over.
 
-**Always use `--rooms` or `ROOM_IDS` on a relay the internet can reach.** Without it, anyone who finds the relay can use it. The file is read once, at startup: restart after changing it.
+**Always use `--rooms` or `ROOM_IDS` on a relay the internet can reach.** Without it, anyone who finds the relay can use it. The file is read once, at startup: restart after changing it. (The `--closed` file is the one that is read while the relay runs.)
 
 The relay speaks plain HTTP. Put it behind a web server that adds TLS and passes WebSockets through, on its own host name. With Caddy:
 
@@ -138,9 +139,32 @@ go run ./cmd/roomload --relay wss://relay.example.org --codes codes.txt
 
 ## Close a room
 
-When the event is over, have the relay's address answer room connections with HTTP `410 Gone`. Each laptop then **retires**: room stops, removes its instructions from `AGENTS.md` and `CLAUDE.md`, and does not start again. The person's files stay.
+When the event is over, close the rooms on the relay. Each laptop then **retires**, within seconds if it is connected and the next time it connects if not: room stops, removes its instructions from `AGENTS.md` and `CLAUDE.md`, and does not start again. The person's files stay, and git still leaves `room/` out of their commits. `room leave` is the full cleanup, for anyone who wants it.
 
-No relay change is needed. In Caddy, in place of the proxy:
+Start the relay with a closed file (it need not exist yet):
+
+```
+room relay --rooms rooms.txt --closed closed.txt
+```
+
+Then, on the same machine, close every room, or one team by its code or room id:
+
+```
+room close all --closed closed.txt
+room close <team code> --closed closed.txt
+```
+
+`room close` only appends a line to the file: a room id, or `*` for all, with `#` starting a comment. `echo '*' >> closed.txt` does the same. The relay reads the file every 2 seconds. For a closed room it ends live connections with WebSocket close status 4410 ("room closed") and answers new ones with HTTP `410 Gone`, which room 0.3.0 and 0.3.1 also understand: they reconnect after the close, get the 410 and retire. The journal shows `closed rooms` with `connections_ended`, then `disconnect` with `reason` `room closed`. To check from anywhere:
+
+```
+curl -s -o /dev/null -w '%{http_code}\n' https://relay.example.org/v1/<room id>    # 410 once closed
+```
+
+With `all`, any room id gives `410`, so `00000000000000000000000000000000` will do. Deleting a line opens that room again for new joins, but laptops that retired stay stopped until someone runs `room join`.
+
+Keep the relay (or the rule below), the name and the certificate up for some weeks, for laptops that were asleep. Taking a code out of `rooms.txt` is not the same as closing: laptops treat a refusal as something to wait out. A room that has not been reached for 7 days also retires by itself.
+
+**When the relay itself is gone**, any web server at its address can close rooms. In Caddy, in place of the proxy:
 
 ```
 relay.example.org {
@@ -148,13 +172,7 @@ relay.example.org {
 }
 ```
 
-Use `/v1/<room id>` to close one team only. This Caddy rule has not been tried on a live server, so check it before you rely on it:
-
-```
-curl -s -o /dev/null -w '%{http_code}\n' https://relay.example.org/v1/00000000000000000000000000000000
-```
-
-Keep the name and certificate up for some weeks, for laptops that were asleep. Taking a code out of `rooms.txt` is not the same as closing: laptops treat a refusal as something to wait out. A room that has not been reached for 7 days also retires by itself.
+Use `/v1/<room id>` to close one team only. Laptops that are connected when you swap it in see it only when they reconnect. This rule has not been tried on a live server; check it with the `curl` line above.
 
 ## If the relay is not available
 

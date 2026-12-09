@@ -381,9 +381,12 @@ func (p *Peer) sleep(ctx context.Context, d time.Duration) bool {
 // gone. The host must be the relay's own: a redirect elsewhere (a sign-in
 // page, a filter) is not the operator speaking.
 func closedBy(resp *http.Response, relayURL string) bool {
-	if resp == nil || resp.StatusCode != http.StatusGone {
-		return false
-	}
+	return resp != nil && resp.StatusCode == http.StatusGone && fromRelay(resp, relayURL)
+}
+
+// fromRelay reports whether resp came from the relay's own host, not from
+// somewhere a redirect led.
+func fromRelay(resp *http.Response, relayURL string) bool {
 	u, err := url.Parse(relayURL)
 	return err == nil && resp.Request != nil && resp.Request.URL.Host == u.Host
 }
@@ -435,6 +438,7 @@ func (p *Peer) session(ctx context.Context) error {
 	}
 	defer ws.CloseNow()
 	ws.SetReadLimit(wire.MaxFrame)
+	relayHost := fromRelay(resp, p.cfg.RelayURL)
 
 	sctx, scancel := context.WithCancel(ctx)
 	defer scancel()
@@ -511,6 +515,11 @@ func (p *Peer) session(ctx context.Context) error {
 			ws.Close(websocket.StatusNormalClosure, "leaving")
 			return ctx.Err()
 		case err := <-errc:
+			// Only this exact status from the relay itself closes the room:
+			// a restart, a dropped network or a full room is waited out.
+			if relayHost && websocket.CloseStatus(err) == wire.CloseRoomClosed {
+				return ErrClosed
+			}
 			return err
 		case b := <-frames:
 			p.onFrame(sctx, b)
