@@ -107,6 +107,8 @@ Read both versions. Make one file that keeps both changes. Save it and log `merg
 
 - **Clone beside `room/`, not inside it.** Your project folder can hold `room/` and `my-clone/`; the clone is yours, and `room/` is the team's. Do not `git init` inside `room/`, and do not run `git checkout` there.
 - **`room/` is still where the team works.** Git is your tool, not the team's. The record, the plan and anything a teammate without a clone needs go in `room/` as usual.
+- **A `.gitignore` inside `room/` is for the whole team.** room obeys it, and a `.roomignore`, so a file they match stops reaching every teammate, not only git. Add a rule there only for something nobody needs, such as a build folder. Do not copy a standard template into `room/`: one that ignores `data/` or `*.csv` quietly stops the team's data sharing. Rules for your own stuff go in the `.gitignore` of your clone beside `room/`.
+- **If `room/` is inside your project's repository**, room has told git to leave it out of commits on this computer (a line in `.git/info/exclude`). Keep it that way: teammates' files and names are not yours to commit or push.
 - **To hand a teammate a branch, use a bundle.** `git bundle create /tmp/mine.bundle main` writes one file holding the commits; copy it into `room/` and say so in your log. They run `git fetch /path/to/room/mine.bundle main`. A bundle is a plain file, so it syncs like any other (keep it under 25 MB).
 
 ## Safety

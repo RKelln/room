@@ -231,3 +231,14 @@ func FuzzCheck(f *testing.F) {
 		_ = Fold(p)
 	})
 }
+
+func TestIgnoredDir(t *testing.T) {
+	ig := NewIgnore(map[string][]byte{".gitignore": []byte("/a/room/\nbuild\n"), "x/.gitignore": []byte("keep/\n")})
+	for p, want := range map[string]bool{
+		"a/room": true, "a/room2": false, "b/a/room": false, "build/x": true, "x/keep": true, "keep": false,
+	} {
+		if got := ig.IgnoredDir(p); got != want {
+			t.Errorf("IgnoredDir(%q) = %v, want %v", p, got, want)
+		}
+	}
+}
