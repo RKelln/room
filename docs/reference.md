@@ -5,7 +5,7 @@
 | Command | Notes |
 |---|---|
 | `room join <code> --as <name>` | run once, in the project folder. Options below. |
-| `room status [--agent ai]` | at most 40 lines of what changed since that reader last ran it: connection, collisions, this person's open tasks (new ones first), open asks, other people's tasks that are new since last time (and a count of the rest), changed files, new log lines, owners, files not being shared and why |
+| `room status [--agent ai]` | at most 40 lines of what changed since that reader last ran it: connection, collisions, this person's work a teammate undid (an earlier version brought back, or a recent version deleted, by someone who had theirs), this person's open tasks (new ones first), open asks, other people's tasks that are new since last time (and a count of the rest), changed files, new log lines, owners, files not being shared and why |
 | `room who` | the room as it stands; keeps no place. A person's last line is not proof they are still there. |
 | `room log "text" [--agent ai]` | adds a line to your own log and prints it |
 | `room ask "question" [--agent ai]` | logs an ask with a tag such as `dev-2`; a log line saying `re dev-2` answers it |

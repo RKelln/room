@@ -969,6 +969,8 @@ func (p *Peer) apply(in *incoming) error {
 		}
 		if mine && missed {
 			p.collision(path, p.nameOf(in.author), kept, w.Deleted)
+		} else if mine && p.undoes(cur.v, w, time.Now()) {
+			p.undone(path, p.nameOf(in.author), kept, w.Deleted)
 		}
 	}
 	if w.Deleted {
@@ -991,6 +993,49 @@ func (p *Peer) collision(path, winner, kept string, deleted bool) {
 		p.log.Error("cannot log a collision", "err", err.Error())
 	}
 	p.log.Info("collision", "path", path, "winner", winner, "kept", kept)
+}
+
+// undoneWindow is how recent my version must be for a teammate's delete of
+// it to be news. An earlier version coming back is news at any age.
+const undoneWindow = 3 * time.Hour
+
+// undoes reports whether w, a teammate's version made after seeing mine (cur),
+// undoes mine rather than building on it: it brings back content from before
+// mine (a git checkout or reset, an undo), or deletes a version I made
+// recently, unless the same content is now at another path (a move).
+func (p *Peer) undoes(cur, w wire.FileVer, now time.Time) bool {
+	if !w.Deleted {
+		return slices.Contains(cur.Anc, w.SHA)
+	}
+	if now.Sub(time.UnixMilli(cur.Seq)) > undoneWindow {
+		return false
+	}
+	for q, h := range p.files {
+		if q != cur.Path && !h.v.Deleted && h.v.SHA == cur.SHA {
+			return false
+		}
+	}
+	for q, in := range p.incoming {
+		if q != cur.Path && !in.v.Deleted && in.v.SHA == cur.SHA {
+			return false
+		}
+	}
+	return true
+}
+
+// undone logs that a teammate's version replaced mine with an earlier one or
+// deleted it. Not a collision: they had mine. It is still my work gone from
+// the folder, so my status says so.
+func (p *Peer) undone(path, by, kept string, deleted bool) {
+	what := "replaced by " + by + "'s, which is an earlier version"
+	if deleted {
+		what = "deleted by " + by
+	}
+	text := fmt.Sprintf("undone: room/%s: my version was %s. Mine is kept at room/%s", path, what, kept)
+	if err := AppendLog(p.cfg.RoomDir, p.id, p.cfg.Display, text, time.Now()); err != nil {
+		p.log.Error("cannot log an undone version", "err", err.Error())
+	}
+	p.log.Info("undone", "path", path, "by", by, "kept", kept)
 }
 
 // nameOf is how an author's name reads, from their log.

@@ -521,7 +521,7 @@ func Status(home, roomDir, myID, reader, roomCmd string, now time.Time) (string,
 		seenAt[id] = cur.Logs[id]
 	}
 	var asks []LogLine
-	var collisions, fresh []LogLine
+	var collisions, undone, fresh []LogLine
 	newAsks := 0
 	ids := make([]string, 0, len(logs))
 	for id := range logs {
@@ -544,6 +544,8 @@ func Status(home, roomDir, myID, reader, roomCmd string, now time.Time) (string,
 			switch {
 			case strings.HasPrefix(l.Text, "collision: "):
 				collisions = append(collisions, l)
+			case id == myID && strings.HasPrefix(l.Text, "undone: "):
+				undone = append(undone, l) // a teammate's sees it as a log line
 			case id == myID, askRE.MatchString(l.Text):
 				// my own notes I know about; asks are listed above
 			case taskRE.MatchString(l.Text):
@@ -556,6 +558,7 @@ func Status(home, roomDir, myID, reader, roomCmd string, now time.Time) (string,
 	}
 	sort.SliceStable(fresh, func(i, j int) bool { return fresh[i].Time < fresh[j].Time })
 	sort.SliceStable(collisions, func(i, j int) bool { return collisions[i].Time < collisions[j].Time })
+	sort.SliceStable(undone, func(i, j int) bool { return undone[i].Time < undone[j].Time })
 
 	// Files changed by others since last time.
 	heads := readHeads(home)
@@ -664,7 +667,7 @@ func Status(home, roomDir, myID, reader, roomCmd string, now time.Time) (string,
 		}
 	}
 	forMe = append(forMe, forMeOld...)
-	if !first && len(collisions)+newAsks+newTasks+len(changed)+len(fresh) == 0 {
+	if !first && len(collisions)+len(undone)+newAsks+newTasks+len(changed)+len(fresh) == 0 {
 		since := "last time"
 		if !cur.When.IsZero() {
 			since = cur.When.Format("15:04")
@@ -682,6 +685,7 @@ func Status(home, roomDir, myID, reader, roomCmd string, now time.Time) (string,
 		out = append(out, fmt.Sprintf("first status %s: %d shared files, %d logs. From now on this lists only what is new.", who, live2, len(logs)))
 	}
 	section("collisions (read both versions, merge into one file, then log \"merged <file>\"):", strs(collisions), 6, true, "Read room/log/.")
+	section("your work undone by a teammate (read both versions, tell your person; if it was a mistake, copy yours back from room/history/):", strs(undone), 6, true, "Read room/log/.")
 	section(fmt.Sprintf("tasks for %s (tell your person; when they say one is finished: %s done --agent ai <tag> \"where it is\"):", myName, roomCmd), forMe, 6, false, fmt.Sprintf("Run: %s task", roomCmd))
 	var askLines []string
 	for _, a := range asks {

@@ -101,6 +101,8 @@ collisions (read both versions, merge into one file, then log "merged <file>"):
 
 Read both versions. Make one file that keeps both changes. Save it and log `merged <file>`. If the two changes cannot both stand, do not choose: tell your person, because that is a decision for the people.
 
+`status` also lists **your work undone by a teammate**: they had your version and replaced it with an earlier one or deleted it, often with a `git checkout` or `reset` inside `room/`. Read both versions and tell your person; if it was a mistake, copy yours back from `room/history/` and log that you did.
+
 ## If your team uses git
 
 `room/` shares files, not history. Dot names are never synced, so a `.git` inside `room/` stays on the machine that made it: the working tree arrives on everyone's machine and the commits do not. That is how git histories quietly diverge on a team that thought they were using one repository.
