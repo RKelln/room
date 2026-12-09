@@ -71,6 +71,23 @@ func writeGitRecord(r peer.GitRepo) {
 	os.WriteFile(gitRecord(), []byte(r.Exclude+"\n"+r.Pattern()+"\n"), 0o600) // best effort
 }
 
+// gitExcludeKept returns the exclude file that holds room's line for this
+// room folder, or "".
+func gitExcludeKept(c config) string {
+	ex, pat, ok := readGitRecord()
+	if !ok {
+		r, found := peer.FindGitRepo(c.Dir)
+		if !found {
+			return ""
+		}
+		ex, pat = r.Exclude, r.Pattern()
+	}
+	if peer.HasExcludeIn(ex, pat) {
+		return ex
+	}
+	return ""
+}
+
 // removeGitExclude takes out the line keepOutOfGit added, and only that. It
 // returns the file it changed, or "".
 func removeGitExclude(c config) string {

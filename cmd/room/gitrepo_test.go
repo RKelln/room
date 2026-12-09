@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/RKelln/room/internal/peer"
 )
 
 func TestKeepOutOfGit(t *testing.T) {
@@ -79,5 +81,68 @@ func TestKeepOutOfGitNoRepo(t *testing.T) {
 	}
 	if removeGitExclude(c) != "" {
 		t.Fatal("removed something with no repository")
+	}
+}
+
+// A retired laptop keeps room/ out of git, and keeps the record, so a later
+// leave or join still finds the line.
+func TestRetireKeepsGitExclude(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not installed")
+	}
+	t.Setenv("ROOM_HOME", t.TempDir())
+	repo := t.TempDir()
+	if out, err := exec.Command("git", "-C", repo, "init", "-q").CombinedOutput(); err != nil {
+		t.Fatalf("git init: %v\n%s", err, out)
+	}
+	exclude := filepath.Join(repo, ".git", "info", "exclude")
+	c := config{Dir: filepath.Join(repo, "room")}
+	os.MkdirAll(c.Dir, 0o755)
+	os.WriteFile(filepath.Join(c.Dir, "theirs.txt"), []byte("theirs"), 0o644)
+	writeBrief(c, true)
+	keepOutOfGit(c, true)
+	before, _ := os.ReadFile(exclude)
+
+	if err := retire(c, peer.ErrClosed); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(exclude); string(b) != string(before) || !strings.Contains(string(b), peer.ExcludeMarker) {
+		t.Fatalf("exclude after retiring: %q", b)
+	}
+	if _, _, ok := readGitRecord(); !ok {
+		t.Fatal("record gone after retiring")
+	}
+	if b, err := os.ReadFile(filepath.Join(repo, "AGENTS.md")); err == nil {
+		t.Fatalf("instructions left after retiring: %q", b)
+	}
+	if _, err := os.Stat(filepath.Join(c.Dir, "theirs.txt")); err != nil {
+		t.Fatal("a teammate's file went with retiring")
+	}
+	if note := closedNote(); !strings.Contains(note, "removed its instructions for AI tools") || !strings.Contains(note, c.Dir) {
+		t.Fatalf("closed sentence: %q", note)
+	}
+	if got := gitExcludeKept(c); got != exclude {
+		t.Fatalf("gitExcludeKept = %q", got)
+	}
+}
+
+// Lines written under the earlier marker are still room's, and still removed.
+func TestOldExcludeMarkerRemoved(t *testing.T) {
+	t.Setenv("ROOM_HOME", t.TempDir())
+	repo := t.TempDir()
+	os.MkdirAll(filepath.Join(repo, ".git", "info"), 0o755)
+	os.WriteFile(filepath.Join(repo, ".git", "HEAD"), []byte("ref: refs/heads/main\n"), 0o644)
+	c := config{Dir: filepath.Join(repo, "room")}
+	os.MkdirAll(c.Dir, 0o755)
+	exclude := filepath.Join(repo, ".git", "info", "exclude")
+	os.WriteFile(exclude, []byte("# mine\n# added by room join; removed by room leave\n/room/\n"), 0o644)
+	if gitExcludeKept(c) != exclude {
+		t.Fatal("old marker not recognised")
+	}
+	if removeGitExclude(c) != exclude {
+		t.Fatal("old marker not removed")
+	}
+	if b, _ := os.ReadFile(exclude); string(b) != "# mine\n" {
+		t.Fatalf("after removal: %q", b)
 	}
 }

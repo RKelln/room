@@ -18,7 +18,7 @@
 | `room run [--foreground]` | restart the background process, or run it in the terminal |
 | `room doctor [--report]` | checks everything in order and stops at the first failure with the next step |
 | `room bug "what went wrong" [--doctor] [--send] [--agent ai]` | a report about room itself for whoever runs the relay. Shows the whole report and asks before sending; without a person to answer (an agent's command) it sends nothing and says to add `--send` once the person agrees. `--doctor` adds the last `doctor --report` file. Works only if the relay takes reports. |
-| `room leave` | stops room and removes its instructions, its line in git's exclude file and its files in `~/.room`; `room/` stays. On Windows the running program must be deleted by hand. |
+| `room leave` | stops room and removes its instructions and its files in `~/.room`; `room/` stays, and so does its line in git's exclude file while `room/` is there (leave says where, to undo it). This is the full cleanup. On Windows the running program must be deleted by hand. |
 | `room relay`, `room mint <n>` | see [hosting](hosting.md) |
 | `room version`, `room help` | |
 
@@ -71,7 +71,7 @@ Everything in `room/` except:
 
 A `.git` inside `room/` stays on its machine, so keep clones beside `room/`. `git bundle` makes one file that `room/` can carry.
 
-If the project folder is inside a git repository, `join` adds two marked lines to that repository's `.git/info/exclude`, so git leaves `room/` out of commits on that computer. The file is never committed or pushed, and `leave` (or room stopping itself when the room is over) takes exactly those lines out. A repository made after `join` is handled when room restarts or by `doctor`. Files of `room/` committed before then stay in git; `git rm -r --cached room` untracks them, and room does not run it. git itself is not needed.
+If the project folder is inside a git repository, `join` adds two marked lines to that repository's `.git/info/exclude`, so git leaves `room/` out of commits on that computer. The file is never committed or pushed. The lines stay while `room/` does, because it still holds teammates' files and logs: retiring keeps them, and `leave` keeps them and says how to undo it (delete the two marked lines). `leave` takes exactly those lines out only when `room/` is gone. A repository made after `join` is handled when room restarts or by `doctor`. Files of `room/` committed before then stay in git; `git rm -r --cached room` untracks them, and room does not run it. git itself is not needed.
 
 A `.gitignore` or `.roomignore` inside `room/` decides what the whole team shares, not only what git sees. Rules for your own clone go in the clone's `.gitignore`.
 
@@ -99,7 +99,7 @@ Everyone in a room should run the same version. Each computer's signed note of w
 
 There is no system service and nothing starts at boot. A background process keeps `room/` in step. Any command starts it again if it has stopped, and restarts it after a newer version is installed.
 
-It **retires** (stops, removes its instructions and guide, stays stopped; your files stay) when the relay answers `410 Gone`, or when the room has not been reached for 7 days and attempts have been failing for 5 minutes. `join` revives it. A refused code, a sign-in page or a relay restart is waited out. While the relay is unreachable, attempts slow to one every 5 minutes after 12 hours.
+It **retires** (stops, removes its instructions and guide, stays stopped; your files stay, and git still leaves `room/` out of commits) when the relay answers `410 Gone`, or when the room has not been reached for 7 days and attempts have been failing for 5 minutes. `join` revives it. A refused code, a sign-in page or a relay restart is waited out. While the relay is unreachable, attempts slow to one every 5 minutes after 12 hours.
 
 ## Environment variables
 

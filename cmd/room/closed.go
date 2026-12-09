@@ -2,7 +2,9 @@ package main
 
 // Retiring: when a room is over, room stops, takes back what it wrote into
 // the project for AI tools, and does not start again until someone joins. It
-// deletes nothing of the person's: not room/, not their own text.
+// deletes nothing of the person's: not room/, not their own text. It keeps
+// its line in git's exclude file (and the record of it), because room/ still
+// holds teammates' files and logs; room leave is the full cleanup.
 
 import (
 	"errors"
@@ -39,7 +41,6 @@ func retire(c config, why error) error {
 		return err
 	}
 	removeBrief(c)
-	removeGitExclude(c)
 	os.RemoveAll(filepath.Join(home(), "staging"))
 	return nil
 }

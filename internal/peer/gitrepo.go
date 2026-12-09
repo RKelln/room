@@ -23,7 +23,12 @@ import (
 )
 
 // ExcludeMarker is the comment room writes above its line in info/exclude.
-const ExcludeMarker = "# added by room join; removed by room leave"
+// It must stay true for as long as the line is there, which can be after
+// leave: see cmd/room's cmdLeave.
+const ExcludeMarker = "# added by room: keeps the shared room/ folder out of commits; delete these two lines to undo"
+
+// oldExcludeMarker is what earlier builds wrote; still recognised.
+const oldExcludeMarker = "# added by room join; removed by room leave"
 
 const maxIndexBytes = 256 << 20 // a larger index is not read; Tracked says no
 
@@ -141,12 +146,16 @@ func (r GitRepo) Ignored() bool {
 }
 
 // HasExclude reports whether room's marked line is in info/exclude.
-func (r GitRepo) HasExclude() bool {
-	b, err := os.ReadFile(r.Exclude)
+func (r GitRepo) HasExclude() bool { return HasExcludeIn(r.Exclude, r.Pattern()) }
+
+// HasExcludeIn reports whether room's marked line for pattern is in the
+// exclude file at path.
+func HasExcludeIn(path, pattern string) bool {
+	b, err := os.ReadFile(path)
 	if err != nil {
 		return false
 	}
-	_, ok := cutExclude(string(b), r.Pattern())
+	_, ok := cutExclude(string(b), pattern)
 	return ok
 }
 
@@ -198,7 +207,8 @@ func RemoveExclude(path, pattern string) (bool, error) {
 func cutExclude(s, pattern string) (string, bool) {
 	lines := strings.SplitAfter(s, "\n")
 	for i := 0; i+1 < len(lines); i++ {
-		if strings.TrimRight(lines[i], "\r\n") == ExcludeMarker && strings.TrimRight(lines[i+1], "\r\n") == pattern {
+		m := strings.TrimRight(lines[i], "\r\n")
+		if (m == ExcludeMarker || m == oldExcludeMarker) && strings.TrimRight(lines[i+1], "\r\n") == pattern {
 			return strings.Join(append(lines[:i:i], lines[i+2:]...), ""), true
 		}
 	}

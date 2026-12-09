@@ -284,11 +284,14 @@ func cmdLeave(args []string) error {
 		for _, r := range removeBrief(c) {
 			fmt.Println("removed", r)
 		}
-		if ex := removeGitExclude(c); ex != "" {
-			fmt.Println("removed room's line in", ex)
-			if r, ok := peer.FindGitRepo(c.Dir); ok && !r.Ignored() {
-				fmt.Printf("Git now sees room/ again in %s. Before you commit there, add %s to its .gitignore, or teammates' files go in too.\n", r.Root, r.Pattern())
+		// While room/ is there it holds teammates' files and logs, so git
+		// goes on leaving it out of commits; the line goes with room/.
+		if _, err := os.Stat(c.Dir); err == nil {
+			if ex := gitExcludeKept(c); ex != "" {
+				fmt.Printf("Git still leaves room/ out of commits on this computer. To undo that, delete room's two lines in %s.\n", ex)
 			}
+		} else if ex := removeGitExclude(c); ex != "" {
+			fmt.Println("removed room's line in", ex)
 		}
 	}
 	// Only room's own files, never the whole folder: ROOM_HOME may point anywhere.

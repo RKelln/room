@@ -16,7 +16,7 @@ The code is stored as plain text in `~/.room/config.json`, readable by your user
 - Each machine signs what it publishes (Ed25519). Its log's file name carries a tag derived from its key, so another member cannot write as it.
 - A message from a teammate can only change files inside `room/`, after the bytes match a signed hash. Every path a peer sends is checked before anything touches it, file operations go through Go's `os.Root`, and symbolic links are never followed or sent.
 - Instruction files for AI tools (`AGENTS.md`, `CLAUDE.md` and the like) are never synced.
-- If the project is inside a git repository, `join` adds `room/` to that repository's local `.git/info/exclude`, so a commit and a push leave out teammates' files, names and logs. Files committed before `join` are not taken out of git.
+- If the project is inside a git repository, `join` adds `room/` to that repository's local `.git/info/exclude`, so a commit and a push leave out teammates' files, names and logs. Files committed before `join` are not taken out of git. The line stays when room retires, and after `leave` while `room/` is still there, so teammates' files stay out of commits.
 
 ## What is not
 
