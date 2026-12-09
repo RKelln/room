@@ -114,6 +114,7 @@ type Peer struct {
 	room *keys.Room
 	id   string
 	root *os.Root
+	away bool // room/log/ was missing at the last scan
 
 	man     map[string]stored   // id -> newest verified manifest
 	pending map[string]*pending // author id -> transfer in flight
@@ -292,7 +293,8 @@ func (p *Peer) refused(err error, src uint64) {
 // Run stays connected until ctx ends, reconnecting with backoff. It returns
 // ErrClosed or ErrStale when the room is over.
 func (p *Peer) Run(ctx context.Context) error {
-	defer p.root.Close()
+	// A closure, because the folder may have been reopened (reopen.go).
+	defer func() { p.root.Close() }()
 	defer os.Remove(filepath.Join(p.cfg.Home, "live.json")) // stopped: say so at once
 	defer p.saveFiles()
 	defer p.dropAllFetches()
@@ -599,6 +601,9 @@ func shaHex(parts ...[]byte) string {
 
 // scanOwn looks at my own log and signs a new manifest if it changed.
 func (p *Peer) scanOwn() bool {
+	if p.away {
+		return false // a missing log is not an empty one: teammates would set theirs aside
+	}
 	var size int64
 	var mod time.Time
 	if fi, err := p.root.Stat(LogPath(p.id)); err == nil {
@@ -768,6 +773,9 @@ func (p *Peer) onHave(ctx context.Context, src uint64, msg wire.Msg) {
 		}
 		// Older or equal manifests are normal (a peer that is behind) and are ignored.
 
+		if p.away {
+			continue // nowhere to write it; the folder may come back
+		}
 		cur = p.man[id]
 		local := p.logSize(id)
 		if cur.m.LogLen <= local || msg.Held[id] < cur.m.LogLen {
