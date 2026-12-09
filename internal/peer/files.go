@@ -242,10 +242,13 @@ func (p *Peer) composed(path string) string {
 
 // scanFiles looks for local changes and returns newly signed versions.
 func (p *Peer) scanFiles() []wire.Envelope {
+	p.reopenIfReplaced()
 	if fi, err := p.root.Stat("log"); err != nil || !fi.IsDir() {
-		p.setFileError("room/log is missing, so the folder may have moved or been unmounted. Nothing is being shared until it is back.")
+		p.away = true
+		p.setFileError(LogMissing)
 		return nil
 	}
+	p.away = false
 	type found struct {
 		path string
 		info fs.FileInfo
@@ -830,6 +833,12 @@ func (p *Peer) onBlob(src uint64, m wire.Msg) {
 // applyReady applies every ready version as one set, once nothing is still
 // downloading, or once the oldest ready one has waited too long.
 func (p *Peer) applyReady() {
+	if p.away {
+		// Writing into a folder that is not there, or recording a delete as
+		// done because the file cannot be seen, would leave our state wrong
+		// for when the folder comes back. Wait for it.
+		return
+	}
 	var ready []string
 	var oldest time.Time
 	busy := len(p.fetches) > 0

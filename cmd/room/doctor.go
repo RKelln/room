@@ -215,6 +215,14 @@ func (d *doctor) run() error {
 		return d.fail("room is running but has not connected to the relay."+why, "run this from your own terminal, not through an AI tool: "+roomCmd()+" doctor --report, and send the file to whoever is helping")
 	}
 	d.ok("connected")
+	// room/log/ is there (checked above), so a running room picks the folder
+	// up again on its next scan: give it a few.
+	for deadline := time.Now().Add(8 * time.Second); l.FileError == peer.LogMissing && time.Now().Before(deadline); time.Sleep(500 * time.Millisecond) {
+		l, _ = readLive()
+	}
+	if l.FileError == peer.LogMissing {
+		return d.fail("not sharing files: room/log/ is back but room has not picked it up.", "restart room: "+roomCmd()+" run")
+	}
 	if l.FileError != "" {
 		return d.fail("not sharing files: "+l.FileError, "fix what it says; room retries on its own")
 	}

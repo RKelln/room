@@ -153,3 +153,83 @@ func TestOwnersAfterRejoinAndProse(t *testing.T) {
 		t.Fatalf("release did not free the earlier claim: %v", own)
 	}
 }
+
+// copyTree copies the regular files under src to dst.
+func copyTree(t *testing.T, src, dst string) {
+	t.Helper()
+	err := filepath.WalkDir(src, func(path string, d os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, _ := filepath.Rel(src, path)
+		if d.IsDir() {
+			return os.MkdirAll(filepath.Join(dst, rel), 0o755)
+		}
+		b, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		return os.WriteFile(filepath.Join(dst, rel), b, 0o644)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A room folder deleted and made again at the same path while room runs (git
+// switch to a branch without it, then back) is picked up again: what came
+// back unchanged is not shared again, what differs is an ordinary edit, and
+// while it was gone nothing was shared, deleted or set aside.
+func TestFolderReplacedWhileRunning(t *testing.T) {
+	r := startRelay(t, "", nil)
+	a := startPeer(t, "amira", testCode, r.url())
+	b := startPeer(t, "dev", testCode, r.url())
+	for i := 0; i < 15; i++ { // over the mass-delete minimum
+		a.write(t, "app/f"+string(rune('a'+i))+".txt", "x")
+	}
+	a.write(t, "app/notes.md", "before")
+	a.say(t, "a line from amira")
+	b.say(t, "a line from dev")
+	waitFor(t, "files and logs on both", func() bool {
+		return b.has("app/notes.md", "before") && b.has("app/fo.txt", "x") &&
+			strings.Contains(b.read(a.ID()), "a line from amira") && strings.Contains(a.read(b.ID()), "a line from dev")
+	})
+	time.Sleep(200 * time.Millisecond) // let the stat cache settle
+	before := a.stateSnapshot()
+
+	saved := filepath.Join(t.TempDir(), "saved")
+	copyTree(t, a.dir, saved)
+	if err := os.RemoveAll(a.dir); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "A reports the folder missing", func() bool { return a.FileError() == LogMissing })
+	b.say(t, "said while amira's folder was gone")
+	time.Sleep(500 * time.Millisecond)
+	if !b.has("app/fa.txt", "x") || !b.has("app/notes.md", "before") {
+		t.Fatal("a delete was shared while the folder was missing")
+	}
+	if !strings.Contains(b.read(a.ID()), "a line from amira") {
+		t.Fatal("the teammate set aside amira's log while her folder was missing")
+	}
+
+	copyTree(t, saved, a.dir) // new mtimes, as git writes them
+	if err := os.WriteFile(filepath.Join(a.dir, "app", "notes.md"), []byte("after"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "A shares again", func() bool { return a.FileError() == "" })
+	waitFor(t, "the real edit reaches B", func() bool { return b.has("app/notes.md", "after") })
+	waitFor(t, "B's line reaches A's new folder", func() bool {
+		return strings.Contains(a.read(b.ID()), "said while amira's folder was gone")
+	})
+	a.say(t, "back again")
+	waitFor(t, "A's new line reaches B", func() bool { return strings.Contains(b.read(a.ID()), "back again") })
+	after := a.stateSnapshot()
+	for path, seq := range before {
+		if path != "app/notes.md" && after[path] != seq {
+			t.Errorf("%s was shared again though it came back unchanged", path)
+		}
+	}
+	if after["app/notes.md"] == before["app/notes.md"] {
+		t.Error("the edit to app/notes.md was not shared")
+	}
+}
