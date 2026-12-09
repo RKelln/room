@@ -85,10 +85,41 @@ func TestBugReports(t *testing.T) {
 		}
 		lines = append(lines, b)
 	}
-	if len(lines) != bugsPerRoom || lines[0].ID != id || lines[0].Room != room[:8] || lines[0].Name != "Ben" || lines[0].Doctor != "line\x1b[2J" {
+	if len(lines) != bugsPerRoom || lines[0].ID != id || lines[0].Room != room[:8] || lines[0].Name != "Ben" || lines[0].Doctor != "line[2J" {
 		t.Fatalf("stored: %d lines, first %+v", len(lines), lines[0])
 	}
 	if fi, _ := os.Stat(path); fi.Mode().Perm() != 0o600 {
 		t.Fatalf("file mode %v", fi.Mode())
+	}
+}
+
+func TestBugPathsAndCleaning(t *testing.T) {
+	room := strings.Repeat("a", 32)
+	r := New(slog.New(slog.NewTextHandler(io.Discard, nil)), []string{room})
+	path := filepath.Join(t.TempDir(), "bugs.jsonl")
+	if err := r.EnableBugs(path); err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(r)
+	defer srv.Close()
+	base := srv.URL + "/v1/" + room
+	for _, p := range []string{"/bug/bug", "/bug/", "/BUG", "/x/bug"} {
+		if code, _ := post(t, base+p, `{"text":"x"}`); code != http.StatusNotFound {
+			t.Fatalf("%s: %d", p, code)
+		}
+	}
+	// Moved away while running: the next report makes a new file.
+	os.Remove(path)
+	if code, _ := post(t, base+"/bug", `{"text":"red \u001b[31m and \u009b2J","doctor":"a\tb\nc\u0007","name":"Ben\u0000"}`); code != http.StatusOK {
+		t.Fatalf("after delete: %d", code)
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got storedBug
+	json.Unmarshal(b, &got)
+	if got.Text != "red [31m and 2J" || got.Doctor != "a\tb\nc" || got.Name != "Ben" {
+		t.Fatalf("stored %+v", got)
 	}
 }

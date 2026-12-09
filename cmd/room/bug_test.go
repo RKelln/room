@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"io"
 	"log/slog"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -63,5 +64,15 @@ func TestFitDoctor(t *testing.T) {
 	enc, _ := json.Marshal(b)
 	if len(enc) > relay.MaxBugBody || !strings.HasSuffix(b.Doctor, "THE END") || len(b.Doctor) < 20<<10 {
 		t.Fatalf("encoded %d, doctor %d", len(enc), len(b.Doctor))
+	}
+}
+
+// A relay from before reports answers 404 with no word of reports.
+func TestSendBugOldRelay(t *testing.T) {
+	srv := httptest.NewServer(http.NotFoundHandler())
+	defer srv.Close()
+	_, err := sendBug("ws"+strings.TrimPrefix(srv.URL, "http"), strings.Repeat("a", 32), relay.Bug{Text: "x"})
+	if err == nil || !strings.Contains(err.Error(), "may be an older one") {
+		t.Fatalf("old relay: %v", err)
 	}
 }

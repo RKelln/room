@@ -16,6 +16,7 @@ import (
 	"os"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -48,19 +49,21 @@ type storedBug struct {
 }
 
 // EnableBugs makes the relay take reports into path, one JSON line each.
-// Call before serving.
+// The file is opened for each report, so it can be moved or deleted while
+// the relay runs. Call before serving.
 func (r *Relay) EnableBugs(path string) error {
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
 	if err != nil {
 		return err
 	}
-	r.bugFile = f
+	f.Close()
+	r.bugPath = path
 	r.bugTimes = map[string][]time.Time{}
 	return nil
 }
 
 func (r *Relay) takeBug(w http.ResponseWriter, req *http.Request, roomID string) {
-	if r.bugFile == nil {
+	if r.bugPath == "" {
 		http.Error(w, "this relay does not take reports", http.StatusNotFound)
 		return
 	}
@@ -85,8 +88,18 @@ func (r *Relay) takeBug(w http.ResponseWriter, req *http.Request, roomID string)
 	}
 	for _, s := range []*string{&b.Name, &b.Prog, &b.OS, &b.State} {
 		if len(*s) > bugFieldMaxLen {
-			*s = (*s)[:bugFieldMaxLen]
+			*s = strings.ToValidUTF8((*s)[:bugFieldMaxLen], "")
 		}
+	}
+	// The operator reads these in a terminal: no control characters but
+	// line breaks and tabs, so a report cannot move a cursor or clear a screen.
+	for _, s := range []*string{&b.Text, &b.Name, &b.Prog, &b.OS, &b.State, &b.Doctor} {
+		*s = strings.Map(func(r rune) rune {
+			if r == '\n' || r == '\t' || !unicode.IsControl(r) {
+				return r
+			}
+			return -1
+		}, *s)
 	}
 	id, err := r.storeBug(roomID, b)
 	switch {
@@ -128,7 +141,12 @@ func (r *Relay) storeBug(roomID string, b Bug) (string, error) {
 	if len(recent) >= bugsPerRoom || all >= bugsPerHour {
 		return "", errBugLimit
 	}
-	if fi, err := r.bugFile.Stat(); err != nil || fi.Size() > maxBugsFile {
+	f, err := os.OpenFile(r.bugPath, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	if fi, err := f.Stat(); err != nil || fi.Size() > maxBugsFile {
 		return "", errors.New("report file is full or unreadable")
 	}
 	var raw [3]byte
@@ -138,7 +156,7 @@ func (r *Relay) storeBug(roomID string, b Bug) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if _, err := r.bugFile.Write(append(line, '\n')); err != nil {
+	if _, err := f.Write(append(line, '\n')); err != nil {
 		return "", err
 	}
 	r.bugTimes[roomID] = append(recent, now)

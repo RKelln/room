@@ -4,7 +4,7 @@
 
 room is for hackathons, workshops and other group projects where everyone brings their own laptop and agent, and nobody should have to sign up for GitHub or anything else to work together. Sharing is encrypted, and teammates can only change what is in the shared folder.
 
-Run `room join` in your project folder and a `room/` folder appears. What one person or their agent saves there shows up on everyone else's machine within a few seconds, through an encrypted relay that cannot read it and stores nothing.
+Run `room join` in your project folder and a `room/` folder appears. What one person or their agent saves there shows up on everyone else's machine within a few seconds, through an encrypted relay that cannot read it and stores none of it.
 
 **One person needs to run a relay.** It is the same program (`room relay`), on a server or any machine everyone can reach. There is no public relay to use. Team members need no server and no account. See [hosting](docs/hosting.md), which includes a way to try this with your own computer and no accounts.
 

@@ -1,6 +1,6 @@
 # Hosting
 
-You need one relay that every laptop can reach. It forwards encrypted frames, keeps nothing on disk and cannot read what it carries.
+You need one relay that every laptop can reach. It forwards encrypted frames, keeps none of them and cannot read what it carries. The one thing it can keep is bug reports people choose to send, and only if you start it with `--bugs`.
 
 ## Make team codes
 
@@ -42,7 +42,7 @@ room relay --addr 127.0.0.1:8765 --rooms rooms.txt
 | `--max-per-room` | 32 | computers connected to one room at once, 2 to 64 |
 | `--bugs` | none | take bug reports (`room bug`) into this file, one JSON line each. Without it, `ROOM_BUGS` is used if set; with neither, reports are refused |
 
-**Bug reports** let people without an account anywhere tell you room misbehaved. Each line has an id (the number the sender was shown), the time, the first 8 characters of the room id, and what they sent. Reports come only from allowed rooms, at most 10 a room and 100 in all an hour, 64 KB each, and none once the file passes 100 MB. The file is created readable by the relay's user only. Read it with `jq . bugs.jsonl`, or `jq -r .doctor` for one report's attachment. Anything a person sends is theirs: delete the file when the event is over.
+**Bug reports** let people without an account anywhere tell you room misbehaved. Each line has an id (the number the sender was shown), the time, the first 8 characters of the room id, and what they sent. Reports come only from rooms on the `--rooms` list (from any room id if there is no list), at most 10 a room and 100 in all an hour, 64 KB each, and none once the file passes 100 MB. The file is created readable by the relay's user only, who must be able to write where it is. Control characters other than line breaks and tabs are removed, so printing a report cannot change your terminal. It is opened for each report, so it can be moved or deleted while the relay runs. Read it with `jq . bugs.jsonl`, or `jq -r .doctor` for one report's attachment. Anything a person sends is theirs: delete the file when the event is over.
 
 **Always use `--rooms` or `ROOM_IDS` on a relay the internet can reach.** Without it, anyone who finds the relay can use it. The file is read once, at startup: restart after changing it.
 

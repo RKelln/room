@@ -30,7 +30,11 @@ func cmdBug(args []string) error {
 	var send, doctor bool
 	var rest []string
 	for _, a := range args {
-		switch n, _, _ := cutFlag(a, "send", "doctor"); n {
+		n, _, hasValue := cutFlag(a, "send", "doctor")
+		if n != "" && hasValue {
+			return fmt.Errorf("--%s takes no value: leave it out to not %s", n, n)
+		}
+		switch n {
 		case "send":
 			send = true
 		case "doctor":
@@ -58,7 +62,8 @@ func cmdBug(args []string) error {
 	if label != "" {
 		b.Name += "/" + label
 	}
-	var docLines int
+	var docLines, allLines int
+	var docAge time.Duration
 	if doctor {
 		path := filepath.Join(home(), "doctor-report.txt")
 		db, err := os.ReadFile(path)
@@ -67,7 +72,10 @@ func cmdBug(args []string) error {
 		}
 		b.Doctor = string(db)
 		fitDoctor(&b)
-		docLines = strings.Count(b.Doctor, "\n")
+		docLines, allLines = strings.Count(b.Doctor, "\n"), strings.Count(string(db), "\n")
+		if fi, err := os.Stat(path); err == nil {
+			docAge = time.Since(fi.ModTime()).Round(time.Minute)
+		}
 	}
 
 	host := c.Relay
@@ -82,12 +90,19 @@ func cmdBug(args []string) error {
 	fmt.Println("  program:       room " + b.Prog + " on " + b.OS)
 	fmt.Println("  state:         " + peer.CleanLine(b.State))
 	if doctor {
-		fmt.Printf("  doctor report: all %d lines of %s, which hold the shared folder's path and the names of files in room/\n", docLines, filepath.Join(home(), "doctor-report.txt"))
+		which := fmt.Sprintf("all %d lines", docLines)
+		if docLines < allLines {
+			which = fmt.Sprintf("the last %d of %d lines", docLines, allLines)
+		}
+		fmt.Printf("  doctor report: %s of %s (written %s ago), which hold the shared folder's path and the names of files in room/\n", which, filepath.Join(home(), "doctor-report.txt"), docAge)
 	}
 	fmt.Println()
 
 	if !send {
-		ask := fmt.Sprintf("Nothing sent. Show this to your person. Only if they say send it, run the same command again with --send added: %s bug%s --send%s \"...\"\n", roomCmd(), agentFlag(label), map[bool]string{true: " --doctor"}[doctor])
+		ask := fmt.Sprintf("Nothing sent. To send it, run the same command again with --send added: %s bug%s --send%s \"...\"\n", roomCmd(), agentFlag(label), map[bool]string{true: " --doctor"}[doctor])
+		if label != "" {
+			ask += "First show this to your person, and add --send only if they say send it.\n"
+		}
 		if !isTerminal(os.Stdin) {
 			fmt.Print(ask)
 			return nil
@@ -177,7 +192,10 @@ func sendBug(relayURL, roomID string, b relay.Bug) (string, error) {
 	answer, _ := io.ReadAll(io.LimitReader(resp.Body, 300))
 	said := peer.CleanLine(string(answer))
 	if resp.StatusCode != http.StatusOK {
-		if said == "" || resp.StatusCode == http.StatusNotFound && !strings.Contains(said, "report") {
+		if resp.StatusCode == http.StatusNotFound && !strings.Contains(said, "report") {
+			said = "this relay does not take reports (it may be an older one)"
+		}
+		if said == "" {
 			said = resp.Status
 		}
 		return "", fmt.Errorf("not sent: the relay said %q. Tell a person instead", said)

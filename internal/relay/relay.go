@@ -14,7 +14,6 @@ import (
 	"encoding/binary"
 	"log/slog"
 	"net/http"
-	"os"
 	"regexp"
 	"strings"
 	"sync"
@@ -61,7 +60,7 @@ type Relay struct {
 	bytes  atomic.Uint64
 
 	bugMu    sync.Mutex
-	bugFile  *os.File // nil: reports are refused
+	bugPath  string // "": reports are refused
 	bugTimes map[string][]time.Time
 }
 
