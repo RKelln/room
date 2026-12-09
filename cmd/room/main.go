@@ -27,7 +27,7 @@ import (
 )
 
 const (
-	version    = "0.3.1"
+	version    = "0.3.2"
 	maxLogFile = 10 << 20
 )
 
@@ -146,7 +146,9 @@ AI agents add --agent ai to status, log, ask, claim, task, take, drop, done and 
              [--closed file]          run a relay (the server side)
   room mint <n>                       make n team codes and their room ids
   room close <team code|room id|all> --closed <file>
-                                      close rooms for good, on the relay's server
+                                      close rooms for good, on the relay's server;
+                                      give the relay's file by its full path,
+                                      such as /var/lib/room/closed.txt
 `)
 }
 

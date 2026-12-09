@@ -141,20 +141,20 @@ go run ./cmd/roomload --relay wss://relay.example.org --codes codes.txt
 
 When the event is over, close the rooms on the relay. Each laptop then **retires**, within seconds if it is connected and the next time it connects if not: room stops, removes its instructions from `AGENTS.md` and `CLAUDE.md`, and does not start again. The person's files stay, and git still leaves `room/` out of their commits. `room leave` is the full cleanup, for anyone who wants it.
 
-Start the relay with a closed file (it need not exist yet):
+Start the relay with a closed file (it need not exist yet). Give it by its full path, so that `room close`, run from another folder, writes the same file:
 
 ```
-room relay --rooms rooms.txt --closed closed.txt
+room relay --rooms rooms.txt --closed /var/lib/room/closed.txt
 ```
 
 Then, on the same machine, close every room, or one team by its code or room id:
 
 ```
-room close all --closed closed.txt
-room close <team code> --closed closed.txt
+room close all --closed /var/lib/room/closed.txt
+room close <team code> --closed /var/lib/room/closed.txt
 ```
 
-`room close` only appends a line to the file: a room id, or `*` for all, with `#` starting a comment. `echo '*' >> closed.txt` does the same. The relay reads the file every 2 seconds. For a closed room it ends live connections with WebSocket close status 4410 ("room closed") and answers new ones with HTTP `410 Gone`, which room 0.3.0 and 0.3.1 also understand: they reconnect after the close, get the 410 and retire. The journal shows `closed rooms` with `connections_ended`, then `disconnect` with `reason` `room closed`. To check from anywhere:
+`room close` only appends a line to the file (readable by all, so a relay running as another user can read it): a room id, or `*` for all, with `#` starting a comment. It prints the full room id it closed and the two checks below. `echo '*' >> /var/lib/room/closed.txt` does the same. The relay reads the file every 2 seconds. For a closed room it ends live connections with WebSocket close status 4410 ("room closed") and answers new ones with HTTP `410 Gone`, which room 0.3.0 and 0.3.1 also understand: they reconnect after the close, get the 410 and retire. The journal shows `closed rooms` with `connections_ended`, then `disconnect` with `reason` `room closed`. To check from anywhere:
 
 ```
 curl -s -o /dev/null -w '%{http_code}\n' https://relay.example.org/v1/<room id>    # 410 once closed
