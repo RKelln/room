@@ -111,6 +111,13 @@ func gitDirAt(dir string) (string, bool) {
 	return gitDir, true
 }
 
+// Worktree reports whether the work tree is a linked worktree (git worktree
+// add). Its info/exclude is the repository's, shared by every worktree of it,
+// so the line applies in all of them, each from its own top folder.
+func (r GitRepo) Worktree() bool {
+	return filepath.Dir(r.Exclude) != filepath.Join(r.GitDir, "info")
+}
+
 // Pattern is the line that leaves the room folder out: anchored at the
 // repository's top, so it names this folder and no other.
 func (r GitRepo) Pattern() string {

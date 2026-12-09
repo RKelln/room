@@ -71,11 +71,13 @@ Everything in `room/` except:
 
 A `.git` inside `room/` stays on its machine, so keep clones beside `room/`. `git bundle` makes one file that `room/` can carry.
 
-If the project folder is inside a git repository, `join` adds two marked lines to that repository's `.git/info/exclude`, so git leaves `room/` out of commits on that computer. The file is never committed or pushed. The lines stay while `room/` does, because it still holds teammates' files and logs: retiring keeps them, and `leave` keeps them and says how to undo it (delete the two marked lines). `leave` takes exactly those lines out only when `room/` is gone. A repository made after `join` is handled when room restarts or by `doctor`. Files of `room/` committed before then stay in git; `git rm -r --cached room` untracks them, and room does not run it. git itself is not needed.
+If the project folder is inside a git repository, `join` adds two marked lines to that repository's local `info/exclude` (in its git folder; `join` prints the exact path, and in a linked worktree it is the one all its worktrees share), so git leaves `room/` out of commits on that computer. The file is never committed or pushed. The lines stay while `room/` does, because it still holds teammates' files and logs: retiring keeps them, and `leave` keeps them and says how to undo it (delete the two marked lines). `leave` takes exactly those lines out only when `room/` is gone. A repository made after `join` is handled when room restarts or by `doctor`. Files of `room/` committed before then stay in git; `git rm -r --cached <the room folder>` untracks them (`join` and `doctor` print the exact command), and room does not run it. git itself is not needed.
 
 A `.gitignore` or `.roomignore` inside `room/` decides what the whole team shares, not only what git sees. Rules for your own clone go in the clone's `.gitignore`.
 
 If more than 10 shared files, and more than half of them, vanish at once, room stops sharing changes and says so.
+
+If `room/log/` goes missing while room runs (the folder moved or was removed, a `git switch`), room shares nothing until it is back, then takes the folder that came back as a possibly old copy, as on a fresh join: nothing from it is shared until room has caught up with a teammate, the team's version replaces any file that differs (the copy that was there goes to `room/history/`, with one collision line in the log), a file the team deleted is not brought back, and the person's own log is fetched back from a teammate rather than shared shorter. The same applies when room starts on a folder without `log/` on a computer that has been in the room before. A folder marked as another room's is never taken.
 
 ## Limits
 

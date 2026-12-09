@@ -36,8 +36,8 @@ func TestUndoneByRevertAndDelete(t *testing.T) {
 	})
 	waitFor(t, "undone lines in ben's log", func() bool {
 		l := ben.read(ben.ID())
-		return strings.Contains(l, "undone: room/app/a.txt: my version was replaced by ana's, which is an earlier version. Mine is kept at room/history/app/a~") &&
-			strings.Contains(l, "undone: room/app/c.txt: my version was deleted by ana. Mine is kept at room/history/app/c~")
+		return strings.Contains(l, "undone: room/app/a.txt: ana put back an earlier version over mine. Mine is kept at room/history/app/a~") &&
+			strings.Contains(l, "undone: room/app/c.txt: ana deleted my file. Mine is kept at room/history/app/c~")
 	})
 	if l := ben.read(ben.ID()); strings.Contains(l, "m.txt") || strings.Contains(l, "collision") {
 		t.Fatalf("a move or a collision logged:\n%s", l)
@@ -85,5 +85,39 @@ func TestUndoesRule(t *testing.T) {
 	p.incoming["b/a.txt"] = &incoming{v: wire.FileVer{Path: "b/a.txt", SHA: "b2"}}
 	if p.undoes(mine, wire.FileVer{Path: "a.txt", Deleted: true}, now) {
 		t.Error("a move is not undoing")
+	}
+}
+
+// Many of my files deleted in one go is one line, not one per file; a move
+// whose add arrives in a later set than its delete is not undoing.
+func TestUndoneNoticesSummed(t *testing.T) {
+	dir := t.TempDir()
+	os.MkdirAll(filepath.Join(dir, "log"), 0o755)
+	p := &Peer{
+		cfg:   Config{RoomDir: dir, Display: "ben", AnnounceEvery: 50 * time.Millisecond},
+		id:    "ben-11111111",
+		log:   testLog(t),
+		files: map[string]*head{}, incoming: map[string]*incoming{},
+	}
+	for _, f := range []string{"a", "b", "c", "d", "e", "f", "g"} {
+		p.note(notice{kind: noticeDeleted, path: "app/old/" + f + ".js", by: "ana", kept: "history/app/old/" + f + "~1-ben.js", sha: "sha-" + f})
+	}
+	p.note(notice{kind: noticeDeleted, path: "app/m.js", by: "ana", kept: "history/app/m~1-ben.js", sha: "sha-m"})
+	p.note(notice{kind: noticeReverted, path: "app/r.js", by: "ana", kept: "history/app/r~1-ben.js", sha: "sha-r"})
+	p.flushNotices(false)
+	mine := func() string { b, _ := os.ReadFile(filepath.Join(dir, "log", p.id+".md")); return string(b) }
+	if l := mine(); !strings.Contains(l, "undone: room/app/r.js: ana put back an earlier version over mine. Mine is kept at room/history/app/r~1-ben.js") || strings.Contains(l, "deleted") {
+		t.Fatalf("after the first set:\n%s", l)
+	}
+	// The move's add arrives in the next set.
+	p.files["app/new/m.js"] = &head{v: wire.FileVer{Path: "app/new/m.js", SHA: "sha-m"}}
+	time.Sleep(120 * time.Millisecond)
+	p.flushNotices(false)
+	l := mine()
+	if !strings.Contains(l, "undone: 7 of my files deleted by ana (room/app/old/a.js, room/app/old/b.js, room/app/old/c.js and 4 more). Mine are kept in room/history/") {
+		t.Fatalf("no summary line:\n%s", l)
+	}
+	if strings.Count(l, "undone:") != 2 || strings.Contains(l, "m.js") {
+		t.Fatalf("one line per file, or a move logged:\n%s", l)
 	}
 }

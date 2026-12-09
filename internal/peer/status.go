@@ -42,7 +42,8 @@ type Live struct {
 	NotShared []string          `json:"not_shared,omitempty"` // files a person might expect to arrive, and why they do not
 	Synced    bool              `json:"synced"`               // caught up with the team since starting
 	FileError string            `json:"file_error,omitempty"`
-	Progs     map[string]string `json:"progs,omitempty"` // teammate id -> their program version, from signed manifests
+	Rejoining bool              `json:"rejoining,omitempty"` // room/ came back; not sharing from it until caught up
+	Progs     map[string]string `json:"progs,omitempty"`     // teammate id -> their program version, from signed manifests
 }
 
 func (p *Peer) writeLive() {
@@ -53,7 +54,7 @@ func (p *Peer) writeLive() {
 		}
 	}
 	p.mu.Lock()
-	l := Live{Time: time.Now(), PID: os.Getpid(), Version: p.cfg.Version, Connected: p.connected, LastError: p.lastErr, Online: online, Waiting: len(p.incoming), Skipped: len(p.skipped), FileError: p.fileErr, Synced: p.synced && p.connected, NotShared: notable(p.skipped)}
+	l := Live{Time: time.Now(), PID: os.Getpid(), Version: p.cfg.Version, Connected: p.connected, LastError: p.lastErr, Online: online, Waiting: len(p.incoming), Skipped: len(p.skipped), FileError: p.fileErr, Synced: p.synced && p.connected, Rejoining: p.rejoining && !p.synced, NotShared: notable(p.skipped)}
 	p.mu.Unlock()
 	for id, s := range p.man {
 		// Seq is the clock when it was signed: someone gone for hours is not named.
@@ -482,6 +483,8 @@ func Status(home, roomDir, myID, reader, roomCmd string, now time.Time) (string,
 	}
 	if live.FileError != "" {
 		header = append(header, "not sharing: "+live.FileError)
+	} else if running && live.Rejoining {
+		header = append(header, "room/ came back, so nothing in it is shared until room has compared it with a teammate's copy. That happens once a teammate's computer is online; any copy here that differs is kept in room/history/.")
 	}
 	for _, s := range live.NotShared[:min(len(live.NotShared), 3)] {
 		header = append(header, "not shared from this computer: "+CleanLine(s))
@@ -685,7 +688,7 @@ func Status(home, roomDir, myID, reader, roomCmd string, now time.Time) (string,
 		out = append(out, fmt.Sprintf("first status %s: %d shared files, %d logs. From now on this lists only what is new.", who, live2, len(logs)))
 	}
 	section("collisions (read both versions, merge into one file, then log \"merged <file>\"):", strs(collisions), 6, true, "Read room/log/.")
-	section("your work undone by a teammate (read both versions, tell your person; if it was a mistake, copy yours back from room/history/):", strs(undone), 6, true, "Read room/log/.")
+	section("your work undone by a teammate (tell your person; if it was a mistake, copy yours back from room/history/):", strs(undone), 6, true, "Read room/log/.")
 	section(fmt.Sprintf("tasks for %s (tell your person; when they say one is finished: %s done --agent ai <tag> \"where it is\"):", myName, roomCmd), forMe, 6, false, fmt.Sprintf("Run: %s task", roomCmd))
 	var askLines []string
 	for _, a := range asks {
