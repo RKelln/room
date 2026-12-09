@@ -39,6 +39,7 @@ func retire(c config, why error) error {
 		return err
 	}
 	removeBrief(c)
+	removeGitExclude(c)
 	os.RemoveAll(filepath.Join(home(), "staging"))
 	return nil
 }

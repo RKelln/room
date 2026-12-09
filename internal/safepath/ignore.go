@@ -177,3 +177,18 @@ func (ig *Ignore) decide(cand string, isDir bool) bool {
 	}
 	return ignored
 }
+
+// IgnoredDir reports whether the directory p, or any directory above it, is
+// ignored. A nil *Ignore ignores nothing.
+func (ig *Ignore) IgnoredDir(p string) bool {
+	if ig == nil || len(ig.files) == 0 {
+		return false
+	}
+	segs := strings.Split(p, "/")
+	for i := 1; i <= len(segs); i++ {
+		if ig.decide(strings.Join(segs[:i], "/"), true) {
+			return true
+		}
+	}
+	return false
+}

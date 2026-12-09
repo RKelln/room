@@ -334,6 +334,7 @@ func cmdJoin(args []string) error {
 	if err := writeBrief(c, true); err != nil {
 		return cannot("the instructions for AI tools", err)
 	}
+	gitNotes := keepOutOfGit(c, true)
 	if _, err := ensureRunning(); err != nil {
 		return err
 	}
@@ -391,6 +392,9 @@ func cmdJoin(args []string) error {
 	}
 	if existing > 0 {
 		fmt.Printf("Note: room/ already had %d file(s). They are now shared with the team. Where the team already had a file of the same name, theirs stays and yours is in room/history/.\n", existing)
+	}
+	for _, n := range gitNotes {
+		fmt.Println("Note: " + n)
 	}
 	if gits := peer.GitDirs(c.Dir); len(gits) > 0 {
 		fmt.Printf("Note: room/ already holds a git repository (%s). Git history is never shared, so a clone inside room/ keeps its commits on this machine only. Put a clone beside room/, not inside it.\n", gits[0])

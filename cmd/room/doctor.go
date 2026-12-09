@@ -115,6 +115,12 @@ func (d *doctor) run() error {
 		d.note("%s is a git repository, and git history is never shared: room/ carries files, so a clone in here keeps its commits on this machine only. Put a clone beside room/, not inside it, and hand branches over as a bundle.", gits[0])
 	}
 
+	// room/ inside somebody's repository: a commit would take in teammates'
+	// files. A repository made since join is handled here.
+	for _, n := range keepOutOfGit(c, false) {
+		d.note("%s", n)
+	}
+
 	for _, dir := range []string{c.Dir, home()} {
 		if free, err := freeBytes(dir); err == nil {
 			if free < 200<<20 {
