@@ -126,7 +126,7 @@ func VerifyManifest(env Envelope, roomID string) (Manifest, string, error) {
 		return m, "", refuse(EProto, "malformed hash")
 	}
 	if !progRE.MatchString(m.Prog) {
-		return m, "", refuse(EProto, "malformed program version")
+		m.Prog = "" // only ever a warning: an odd version must not stop a log syncing
 	}
 	id := keys.ID(m.Name, ed25519.PublicKey(env.Pub))
 	if !keys.ValidID(id) {

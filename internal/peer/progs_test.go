@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/RKelln/room/internal/wire"
 )
 
 func readLiveAt(home string) Live {
@@ -31,7 +33,7 @@ func TestVersionWarning(t *testing.T) {
 	waitFor(t, "B to hear A's version", func() bool { return readLiveAt(b.cfg.Home).Progs[a.ID()] == "0.3.1" })
 
 	out, _ := Status(a.cfg.Home, a.dir, a.ID(), "", "room", time.Now())
-	if !strings.Contains(out, "older room than this computer's 0.3.1: dev (0.3.0). They should run the install line again") {
+	if !strings.Contains(out, "older room than this computer's 0.3.1: dev (0.3.0). Tell them to run the install line again") {
 		t.Fatalf("A's status:\n%s", out)
 	}
 	out, _ = Who(b.cfg.Home, b.dir, b.ID(), "room", time.Now())
@@ -49,12 +51,34 @@ func TestVersionWarning(t *testing.T) {
 	if strings.Contains(out, "install line") {
 		t.Fatalf("warning after update:\n%s", out)
 	}
+	// The update re-signed once; later scans leave it alone.
+	seq := readLiveSeq(t, b)
+	time.Sleep(10 * b.cfg.ScanEvery)
+	if again := readLiveSeq(t, b); again != seq {
+		t.Fatalf("manifest re-signed with nothing changed: %d then %d", seq, again)
+	}
+}
+
+func readLiveSeq(t *testing.T, p *testPeer) int64 {
+	t.Helper()
+	var env wire.Envelope
+	b, err := os.ReadFile(p.manifestPath(p.ID()))
+	if err != nil || json.Unmarshal(b, &env) != nil {
+		t.Fatalf("own manifest: %v", err)
+	}
+	m, _, err := wire.VerifyManifest(env, p.room.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return m.Seq
 }
 
 func TestVersionNotes(t *testing.T) {
+	const ben2 = "ben-ffffcccc"
 	logs := map[string][]LogLine{
 		benID: {{Author: benID, Who: "Ben", Text: "joined"}},
 		meiID: {{Author: meiID, Who: "Mei Chen/ai", Text: "joined"}},
+		ben2:  {{Author: ben2, Who: "Ben", Text: "joined"}},
 	}
 	cases := []struct {
 		mine  string
@@ -65,9 +89,10 @@ func TestVersionNotes(t *testing.T) {
 		{"", map[string]string{benID: "0.3.0"}, nil},
 		{"dev", map[string]string{benID: "0.3.0"}, nil},
 		{"0.3.1", map[string]string{benID: "dev", meiID: ""}, nil},
-		{"0.3.1", map[string]string{benID: "0.3.0", meiID: "0.2.9"}, []string{"older room than this computer's 0.3.1: Ben (0.3.0), Mei Chen (0.2.9)."}},
+		{"0.3.1", map[string]string{benID: "0.3.0", meiID: "0.2.9"}, []string{"older room than this computer's 0.3.1: Ben (key 0000) (0.3.0), Mei Chen (0.2.9)."}},
 		{"0.3.1", map[string]string{benID: "0.3.2", meiID: "0.10.0"}, []string{"this computer runs room 0.3.1, but Mei Chen runs 0.10.0."}},
-		{"v0.3.1", map[string]string{benID: "0.3.0", meiID: "0.4.0"}, []string{"but Mei Chen runs 0.4.0", "Ben (0.3.0)"}},
+		{"v0.3.1", map[string]string{benID: "0.3.0", meiID: "0.4.0"}, []string{"but Mei Chen runs 0.4.0", "Ben (key 0000) (0.3.0)"}},
+		{"0.3.1", map[string]string{benID: "0.3.0", ben2: "0.3.0", meiID: "0.3.0", ziID: "0.3.0", "ana-3333dddd": "0.1.0"}, []string{"ana (0.1.0), Ben (key 0000) (0.3.0), Ben (key ffff) (0.3.0) and 2 more."}},
 	}
 	for i, c := range cases {
 		got := versionNotes(c.mine, c.progs, logs, "room")

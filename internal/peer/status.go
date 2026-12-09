@@ -26,6 +26,7 @@ import (
 const (
 	statusMaxLines = 40
 	liveStale      = 15 * time.Second
+	progsFresh     = 8 * time.Hour
 )
 
 // Live is what the running process says about itself, rewritten every scan.
@@ -55,7 +56,8 @@ func (p *Peer) writeLive() {
 	l := Live{Time: time.Now(), PID: os.Getpid(), Version: p.cfg.Version, Connected: p.connected, LastError: p.lastErr, Online: online, Waiting: len(p.incoming), Skipped: len(p.skipped), FileError: p.fileErr, Synced: p.synced && p.connected, NotShared: notable(p.skipped)}
 	p.mu.Unlock()
 	for id, s := range p.man {
-		if id != p.id && s.m.Prog != "" {
+		// Seq is the clock when it was signed: someone gone for hours is not named.
+		if id != p.id && s.m.Prog != "" && time.Since(time.UnixMilli(s.m.Seq)) < progsFresh {
 			if l.Progs == nil {
 				l.Progs = map[string]string{}
 			}
@@ -462,8 +464,9 @@ func Status(home, roomDir, myID, reader, roomCmd string, now time.Time) (string,
 	var header []string
 	var live Live
 	lb, lerr := os.ReadFile(filepath.Join(home, "live.json"))
+	running := lerr == nil && json.Unmarshal(lb, &live) == nil && now.Sub(live.Time) <= liveStale && ProcessAlive(live.PID)
 	switch {
-	case lerr != nil || json.Unmarshal(lb, &live) != nil || now.Sub(live.Time) > liveStale || !ProcessAlive(live.PID):
+	case !running:
 		header = append(header, fmt.Sprintf("room is not running on this machine, so teammates' changes are not arriving. Start it with: %s run", roomCmd))
 	case !live.Connected:
 		header = append(header, fmt.Sprintf("room is running but not connected to the relay; working from the local copy. If it lasts, run: %s doctor", roomCmd))
@@ -485,7 +488,7 @@ func Status(home, roomDir, myID, reader, roomCmd string, now time.Time) (string,
 	}
 
 	logs := readLogs(roomDir)
-	if lerr == nil && len(live.Progs) > 0 {
+	if running && len(live.Progs) > 0 {
 		header = append(header, versionNotes(live.Version, live.Progs, logs, roomCmd)...)
 	}
 	own := owners(logs)

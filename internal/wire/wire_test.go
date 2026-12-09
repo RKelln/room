@@ -80,8 +80,8 @@ func TestVerifyFileVer(t *testing.T) {
 	}
 }
 
-// The program version is only shown in a warning, but it is still checked:
-// short and plain, so it cannot carry anything into a person's terminal.
+// The program version is only shown in a warning. An odd one is dropped, not
+// refused, so it can never stop a log syncing or reach a terminal.
 func TestManifestProg(t *testing.T) {
 	dev, _ := keys.NewDevice("amira")
 	room := "0123456789abcdef0123456789abcdef"
@@ -89,7 +89,7 @@ func TestManifestProg(t *testing.T) {
 	for prog, ok := range map[string]bool{"": true, "0.3.1": true, "v0.3.1-rc1+abc": true, "0.3.1\x1b[2J": false, "a b": false, "0123456789012345678901234567890123": false} {
 		env, _ := SignManifest(dev, Manifest{V: Version, Room: room, Name: "amira", Seq: 1, LogSHA: sha, Prog: prog})
 		m, _, err := VerifyManifest(env, room)
-		if (err == nil) != ok || (ok && m.Prog != prog) {
+		if want := map[bool]string{true: prog}[ok]; err != nil || m.Prog != want {
 			t.Fatalf("prog %q: err %v", prog, err)
 		}
 	}

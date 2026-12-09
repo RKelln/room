@@ -41,8 +41,9 @@ func Who(home, roomDir, myID, roomCmd string, now time.Time) (string, error) {
 	// Are teammates' changes arriving at all?
 	var live Live
 	lb, lerr := os.ReadFile(filepath.Join(home, "live.json"))
+	running := lerr == nil && json.Unmarshal(lb, &live) == nil && now.Sub(live.Time) <= liveStale && ProcessAlive(live.PID)
 	switch {
-	case lerr != nil || json.Unmarshal(lb, &live) != nil || now.Sub(live.Time) > liveStale || !ProcessAlive(live.PID):
+	case !running:
 		out = append(out, fmt.Sprintf("room is not running on this machine, so this is the copy as it last synced. Start it with: %s run", roomCmd))
 	case !live.Connected:
 		out = append(out, fmt.Sprintf("room is running but not connected to the relay; this is the local copy. If it lasts, run: %s doctor", roomCmd))
@@ -53,7 +54,7 @@ func Who(home, roomDir, myID, roomCmd string, now time.Time) (string, error) {
 	}
 
 	logs := readLogs(roomDir)
-	if lerr == nil && len(live.Progs) > 0 {
+	if running && len(live.Progs) > 0 {
 		out = append(out, versionNotes(live.Version, live.Progs, logs, roomCmd)...)
 	}
 	if len(logs) == 0 {

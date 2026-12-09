@@ -49,6 +49,13 @@ func versionNotes(mine string, progs map[string]string, logs map[string][]LogLin
 	if !ok {
 		return nil
 	}
+	same := twins(logs)
+	name := func(id string) string {
+		if same[id] {
+			return nameIn(logs, id) + " (key " + shortTag(id) + ")"
+		}
+		return nameIn(logs, id)
+	}
 	var newest string
 	var nv [3]int
 	var behind []string
@@ -66,12 +73,12 @@ func versionNotes(mine string, progs map[string]string, logs map[string][]LogLin
 		case older(me, v) && (newest == "" || older(nv, v)):
 			newest, nv = id, v
 		case older(v, me):
-			behind = append(behind, fmt.Sprintf("%s (%s)", nameIn(logs, id), CleanLine(progs[id])))
+			behind = append(behind, fmt.Sprintf("%s (%s)", name(id), CleanLine(progs[id])))
 		}
 	}
 	var out []string
 	if newest != "" {
-		out = append(out, fmt.Sprintf("this computer runs room %s, but %s runs %s. Your person should run the install line again (settings and files stay), then: %s doctor", mine, nameIn(logs, newest), CleanLine(progs[newest]), roomCmd))
+		out = append(out, fmt.Sprintf("this computer runs room %s, but %s runs %s. Your person should run the install line again (settings and files stay), then: %s doctor", mine, name(newest), CleanLine(progs[newest]), roomCmd))
 	}
 	if len(behind) > 0 {
 		more := ""
@@ -79,7 +86,7 @@ func versionNotes(mine string, progs map[string]string, logs map[string][]LogLin
 			more = fmt.Sprintf(" and %d more", len(behind)-3)
 			behind = behind[:3]
 		}
-		out = append(out, fmt.Sprintf("older room than this computer's %s: %s%s. They should run the install line again (settings and files stay).", mine, strings.Join(behind, ", "), more))
+		out = append(out, fmt.Sprintf("older room than this computer's %s: %s%s. Tell them to run the install line again (settings and files stay).", mine, strings.Join(behind, ", "), more))
 	}
 	return out
 }
