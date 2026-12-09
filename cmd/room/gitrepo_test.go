@@ -81,3 +81,40 @@ func TestKeepOutOfGitNoRepo(t *testing.T) {
 		t.Fatal("removed something with no repository")
 	}
 }
+
+// In a linked worktree the line goes in the repository's shared
+// info/exclude, and the note says it applies in every worktree.
+func TestKeepOutOfGitWorktree(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not installed")
+	}
+	t.Setenv("ROOM_HOME", t.TempDir())
+	repo := t.TempDir()
+	git := func(args ...string) {
+		t.Helper()
+		if out, err := exec.Command("git", append([]string{"-C", repo, "-c", "user.name=t", "-c", "user.email=t@x"}, args...)...).CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	git("init", "-q")
+	git("commit", "-q", "--allow-empty", "-m", "one")
+	wt := filepath.Join(t.TempDir(), "feature")
+	git("worktree", "add", "-q", wt)
+	c := config{Dir: filepath.Join(wt, "room")}
+	os.MkdirAll(c.Dir, 0o755)
+	notes := keepOutOfGit(c, true)
+	if len(notes) != 1 || !strings.Contains(notes[0], "shared by every worktree of this repository") {
+		t.Fatalf("worktree notes: %q", notes)
+	}
+	if b, _ := os.ReadFile(filepath.Join(repo, ".git", "info", "exclude")); !strings.Contains(string(b), "/room/") {
+		t.Fatalf("not in the shared exclude: %q", b)
+	}
+	// In the main work tree the note does not say it.
+	os.Remove(gitRecord())
+	removeGitExclude(c)
+	c = config{Dir: filepath.Join(repo, "room")}
+	os.MkdirAll(c.Dir, 0o755)
+	if notes := keepOutOfGit(c, true); len(notes) != 1 || strings.Contains(notes[0], "worktree") {
+		t.Fatalf("main tree notes: %q", notes)
+	}
+}

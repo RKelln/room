@@ -204,3 +204,42 @@ func TestTracked(t *testing.T) {
 }
 
 func must(b []byte, _ error) []byte { return b }
+
+// A sha256 repository's index has longer object ids; Tracked reads it too,
+// in index versions 2 and 4.
+func TestTrackedSHA256(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not installed")
+	}
+	for _, v := range []string{"2", "4"} {
+		top := t.TempDir()
+		git := func(args ...string) {
+			t.Helper()
+			cmd := exec.Command("git", append([]string{"-C", top, "-c", "user.name=t", "-c", "user.email=t@x", "-c", "index.version=" + v}, args...)...)
+			if out, err := cmd.CombinedOutput(); err != nil {
+				t.Skipf("git %v: %v (a git without sha256?)\n%s", args, err, out)
+			}
+		}
+		git("init", "-q", "--object-format=sha256")
+		room := filepath.Join(top, "proj", "room")
+		os.MkdirAll(filepath.Join(room, "app"), 0o755)
+		for _, f := range []string{"a-long-name-first.txt", "b.txt", "proj/main.go", "proj/roomy.txt"} {
+			os.WriteFile(filepath.Join(top, filepath.FromSlash(f)), []byte("x"), 0o644)
+		}
+		git("add", "-A")
+		git("commit", "-qm", "one")
+		r, ok := FindGitRepo(room)
+		if !ok {
+			t.Fatal("not found")
+		}
+		if r.Tracked() {
+			t.Fatalf("sha256 v%s: tracked with nothing of room/ committed", v)
+		}
+		os.WriteFile(filepath.Join(room, "app", "a.txt"), []byte("x"), 0o644)
+		git("add", "-A")
+		git("update-index", "--index-version", v)
+		if !r.Tracked() {
+			t.Fatalf("sha256 v%s: room/app/a.txt in the index, not seen", v)
+		}
+	}
+}

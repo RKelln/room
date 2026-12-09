@@ -58,7 +58,11 @@ func keepOutOfGit(c config, asked bool) []string {
 			out = append(out, fmt.Sprintf("room/ is inside the git repository %s, and room could not tell git to leave it out (%v). Add %s to %s before you commit, so teammates' files stay out.", r.Root, err, r.Pattern(), filepath.Join(r.Root, ".gitignore")))
 		} else {
 			writeGitRecord(r)
-			out = append(out, fmt.Sprintf("This project is inside the git repository %s, so git will now leave room/ out of commits on this computer (a line in %s). For git on the team's code, use a clone beside room/.", r.Root, r.Exclude))
+			shared := ""
+			if r.Worktree() {
+				shared = fmt.Sprintf("; that file is shared by every worktree of this repository, so git leaves out %s/ in each of them", r.Rel)
+			}
+			out = append(out, fmt.Sprintf("This project is inside the git repository %s, so git will now leave room/ out of commits on this computer (a line in %s%s). For git on the team's code, use a clone beside room/.", r.Root, r.Exclude, shared))
 		}
 	}
 	if r.Tracked() {
