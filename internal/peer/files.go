@@ -244,8 +244,10 @@ func (p *Peer) canPublish() bool {
 		}
 		// Nobody online has what this computer had: maybe the whole team
 		// lost it, maybe the ones who have it are away. Wait a while for
-		// them, then share this copy rather than hold it forever.
-		if !p.rejoinHeard.IsZero() && time.Since(p.rejoinHeard) >= p.rejoinWait() {
+		// them, then share this copy rather than hold it forever. Not while
+		// a teammate's version is still waiting to be put in place (a file
+		// open in another program): status names it, and the hold stays.
+		if len(p.incoming) == 0 && !p.rejoinHeard.IsZero() && time.Since(p.rejoinHeard) >= p.rejoinWait() {
 			p.synced = true
 			p.log.Warn("publishing local changes", "why", "no teammate online has had what this computer had for "+p.rejoinWait().String())
 			return true
