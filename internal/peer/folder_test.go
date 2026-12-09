@@ -178,8 +178,8 @@ func copyTree(t *testing.T, src, dst string) {
 
 // A room folder deleted and made again at the same path while room runs (git
 // switch to a branch without it, then back) is picked up again: what came
-// back unchanged is not shared again, what differs is an ordinary edit, and
-// while it was gone nothing was shared, deleted or set aside.
+// back unchanged is not shared again, an edit made once room has caught up is
+// shared, and while it was gone nothing was shared, deleted or set aside.
 func TestFolderReplacedWhileRunning(t *testing.T) {
 	r := startRelay(t, "", nil)
 	a := startPeer(t, "amira", testCode, r.url())
@@ -213,14 +213,12 @@ func TestFolderReplacedWhileRunning(t *testing.T) {
 	}
 
 	copyTree(t, saved, a.dir) // new mtimes, as git writes them
-	if err := os.WriteFile(filepath.Join(a.dir, "app", "notes.md"), []byte("after"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	waitFor(t, "A shares again", func() bool { return a.FileError() == "" })
-	waitFor(t, "the real edit reaches B", func() bool { return b.has("app/notes.md", "after") })
+	waitFor(t, "A caught up again", func() bool { return a.FileError() == "" && caughtUp(a) })
 	waitFor(t, "B's line reaches A's new folder", func() bool {
 		return strings.Contains(a.read(b.ID()), "said while amira's folder was gone")
 	})
+	a.write(t, "app/notes.md", "after")
+	waitFor(t, "the real edit reaches B", func() bool { return b.has("app/notes.md", "after") })
 	a.say(t, "back again")
 	waitFor(t, "A's new line reaches B", func() bool { return strings.Contains(b.read(a.ID()), "back again") })
 	after := a.stateSnapshot()
@@ -231,5 +229,171 @@ func TestFolderReplacedWhileRunning(t *testing.T) {
 	}
 	if after["app/notes.md"] == before["app/notes.md"] {
 		t.Error("the edit to app/notes.md was not shared")
+	}
+	if l := a.read(a.ID()); strings.Contains(l, "collision") {
+		t.Errorf("a copy that came back unchanged was taken as a collision:\n%s", l)
+	}
+}
+
+// caughtUp reports whether p's process says it has caught up with the team
+// and is not waiting to compare a folder that came back.
+func caughtUp(p *testPeer) bool {
+	l := readLiveAt(p.cfg.Home)
+	return l.Synced && !l.Rejoining && l.Waiting == 0
+}
+
+// emptyDir removes everything inside dir and keeps dir itself.
+func emptyDir(t *testing.T, dir string) {
+	t.Helper()
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range entries {
+		if err := os.RemoveAll(filepath.Join(dir, e.Name())); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// A folder that comes back as an old copy (git switch back to a commit, a
+// backup) is not shared as my edits: the team's newer edit and new file
+// survive, a file the team deleted stays deleted, my log on teammates keeps
+// what I wrote after the copy was made, and my copies that differed are kept
+// in history. Both ways it can come back: a new folder at the path, and the
+// same folder emptied and filled again.
+func TestStaleFolderComesBack(t *testing.T) {
+	for _, how := range []string{"replaced", "refilled"} {
+		t.Run(how, func(t *testing.T) {
+			r := startRelay(t, "", nil)
+			a := startPeer(t, "ana", testCode, r.url())
+			b := startPeer(t, "ben", testCode, r.url())
+			a.write(t, "notes.md", "old notes")
+			a.write(t, "app/keep.txt", "unchanged")
+			a.write(t, "app/gone.txt", "the team deletes this")
+			a.say(t, "line one by ana")
+			waitFor(t, "ana's files on ben", func() bool {
+				return b.has("notes.md", "old notes") && b.has("app/gone.txt", "the team deletes this") &&
+					strings.Contains(b.read(a.ID()), "line one by ana")
+			})
+			time.Sleep(200 * time.Millisecond)
+			saved := filepath.Join(t.TempDir(), "saved")
+			copyTree(t, a.dir, saved) // the commit
+
+			b.write(t, "notes.md", "newer notes by ben")
+			b.write(t, "app/new.txt", "ben's new file")
+			os.Remove(filepath.Join(b.dir, "app", "gone.txt"))
+			a.say(t, "line two by ana, after the commit")
+			waitFor(t, "ben's work on ana, ana's line on ben", func() bool {
+				return a.has("notes.md", "newer notes by ben") && a.has("app/new.txt", "ben's new file") && a.gone("app/gone.txt") &&
+					strings.Contains(b.read(a.ID()), "line two by ana")
+			})
+			time.Sleep(200 * time.Millisecond)
+
+			if how == "replaced" {
+				if err := os.RemoveAll(a.dir); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				emptyDir(t, a.dir)
+			}
+			waitFor(t, "ana reports the folder missing", func() bool { return a.FileError() == LogMissing })
+			copyTree(t, saved, a.dir) // git switch back: the committed, older copy
+			waitFor(t, "ana caught up again", func() bool { return a.FileError() == "" && caughtUp(a) })
+			waitFor(t, "ana has the team's versions", func() bool {
+				return a.has("notes.md", "newer notes by ben") && a.has("app/new.txt", "ben's new file") && a.gone("app/gone.txt")
+			})
+			waitFor(t, "ana's own log is whole again", func() bool { return strings.Contains(a.read(a.ID()), "line two by ana") })
+			a.say(t, "line three by ana")
+			waitFor(t, "line three on ben", func() bool { return strings.Contains(b.read(a.ID()), "line three by ana") })
+			time.Sleep(500 * time.Millisecond)
+
+			if !b.has("notes.md", "newer notes by ben") {
+				t.Error("ben's newer edit was undone")
+			}
+			if !b.has("app/new.txt", "ben's new file") {
+				t.Error("ben's new file was deleted")
+			}
+			if !b.gone("app/gone.txt") || !a.gone("app/gone.txt") {
+				t.Error("a file the team deleted came back")
+			}
+			if !b.has("app/keep.txt", "unchanged") || !a.has("app/keep.txt", "unchanged") {
+				t.Error("an unchanged file was lost")
+			}
+			if l := b.read(a.ID()); !strings.Contains(l, "line one by ana") || !strings.Contains(l, "line two by ana") || strings.Count(l, "line two by ana") != 1 {
+				t.Errorf("ana's log on ben lost or repeated lines:\n%s", l)
+			}
+			if e, _ := os.ReadDir(filepath.Join(b.dir, "history", "log")); len(e) != 0 {
+				t.Errorf("ben set aside ana's log: %v", e)
+			}
+			if !contains(a.history("notes.md"), "old notes") {
+				t.Error("ana's differing copy of notes.md is not in her history")
+			}
+			if !contains(a.history("app/gone.txt"), "the team deletes this") {
+				t.Error("ana's copy of the deleted file is not in her history")
+			}
+			if l := a.read(a.ID()); !strings.Contains(l, "collision: 2 copies here were not the team's when room caught up") {
+				t.Errorf("ana's log does not say what happened:\n%s", l)
+			}
+			if out, _ := Status(a.cfg.Home, a.dir, a.ID(), "", "room", time.Now()); !strings.Contains(out, "copies here were not the team's") {
+				t.Errorf("ana's status does not say what happened:\n%s", out)
+			}
+		})
+	}
+}
+
+// A folder that comes back marked as another room's, or without log/, is
+// not taken: nothing is shared from it and nothing is deleted.
+func TestReopenRefusesWrongFolder(t *testing.T) {
+	for _, how := range []string{"other room", "no log"} {
+		t.Run(how, func(t *testing.T) {
+			r := startRelay(t, "", nil)
+			a := startPeer(t, "ana", testCode, r.url())
+			b := startPeer(t, "ben", testCode, r.url())
+			a.write(t, "app/x.txt", "ana's")
+			waitFor(t, "file on ben", func() bool { return b.has("app/x.txt", "ana's") })
+			if err := os.RemoveAll(a.dir); err != nil {
+				t.Fatal(err)
+			}
+			waitFor(t, "ana reports the folder missing", func() bool { return a.FileError() == LogMissing })
+			if how == "other room" {
+				os.MkdirAll(filepath.Join(a.dir, "log"), 0o755)
+				os.WriteFile(filepath.Join(a.dir, folderMark), []byte("0123456789abcdef0123456789abcdef\n"), 0o644)
+			} else {
+				os.MkdirAll(filepath.Join(a.dir, "app"), 0o755)
+			}
+			os.WriteFile(filepath.Join(a.dir, "app", "y.txt"), []byte("not for this room"), 0o644)
+			time.Sleep(time.Second)
+			if a.FileError() != LogMissing {
+				t.Fatalf("took the folder: %q", a.FileError())
+			}
+			if !b.has("app/x.txt", "ana's") || !b.gone("app/y.txt") {
+				t.Fatal("something was shared from the wrong folder")
+			}
+			if how == "other room" {
+				if m, _ := os.ReadFile(filepath.Join(a.dir, folderMark)); !strings.HasPrefix(string(m), "0123") {
+					t.Fatal("the other room's mark was overwritten")
+				}
+			}
+		})
+	}
+}
+
+// On filesystems without stable inodes the folder at the path can look like
+// a different one at every scan. While the held folder still sees log/, it
+// is never reopened.
+func TestNoReopenWhileLogIsSeen(t *testing.T) {
+	held, other := t.TempDir(), t.TempDir()
+	for _, d := range []string{held, other} {
+		os.MkdirAll(filepath.Join(d, "log"), 0o755)
+	}
+	root, err := os.OpenRoot(held)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	p := &Peer{cfg: Config{RoomDir: other}, root: root, log: testLog(t)}
+	if p.reopenIfReplaced() {
+		t.Fatal("reopened though the held folder still has log/")
 	}
 }

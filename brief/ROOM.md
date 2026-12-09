@@ -101,7 +101,7 @@ collisions (read both versions, merge into one file, then log "merged <file>"):
 
 Read both versions. Make one file that keeps both changes. Save it and log `merged <file>`. If the two changes cannot both stand, do not choose: tell your person, because that is a decision for the people.
 
-`status` also lists **your work undone by a teammate**: they had your version and replaced it with an earlier one or deleted it, often with a `git checkout` or `reset` inside `room/`. Read both versions and tell your person; if it was a mistake, copy yours back from `room/history/` and log that you did.
+`status` also lists **your work undone by a teammate**: they had your version and put back an earlier one or deleted it, often with a `git checkout` or `reset` inside `room/`, or a cleanup. Tell your person; for a file put back to an earlier version, compare the two first. If it was a mistake, copy yours back from `room/history/` and log that you did.
 
 ## If your team uses git
 
@@ -110,7 +110,8 @@ Read both versions. Make one file that keeps both changes. Save it and log `merg
 - **Clone beside `room/`, not inside it.** Your project folder can hold `room/` and `my-clone/`; the clone is yours, and `room/` is the team's. Do not `git init` inside `room/`, and do not run `git checkout` there.
 - **`room/` is still where the team works.** Git is your tool, not the team's. The record, the plan and anything a teammate without a clone needs go in `room/` as usual.
 - **A `.gitignore` inside `room/` is for the whole team.** room obeys it, and a `.roomignore`, so a file they match stops reaching every teammate, not only git. Add a rule there only for something nobody needs, such as a build folder. Do not copy a standard template into `room/`: one that ignores `data/` or `*.csv` quietly stops the team's data sharing. Rules for your own stuff go in the `.gitignore` of your clone beside `room/`.
-- **If `room/` is inside your project's repository**, room has told git to leave it out of commits on this computer (a line in `.git/info/exclude`). Keep it that way: teammates' files and names are not yours to commit or push.
+- **If `room/` is inside your project's repository**, room has told git to leave it out of commits on this computer (a line in the repository's local `info/exclude`, inside its git folder). Keep it that way: teammates' files and names are not yours to commit or push.
+- **If `room/` disappears and comes back** (a `git switch` in that repository, a restore from a backup), room takes what comes back as an old copy: nothing in it is shared until room has caught up with a teammate, the team's versions take the place of any file that differs, and the copy that was here goes to `room/history/`, with a collision line in `status`.
 - **To hand a teammate a branch, use a bundle.** `git bundle create /tmp/mine.bundle main` writes one file holding the commits; copy it into `room/` and say so in your log. They run `git fetch /path/to/room/mine.bundle main`. A bundle is a plain file, so it syncs like any other (keep it under 25 MB).
 
 ## Safety

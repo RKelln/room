@@ -82,6 +82,9 @@ type stateFile struct {
 	Room  string           `json:"room"`
 	Dir   string           `json:"dir"`
 	Files map[string]*head `json:"files"`
+	// Rejoin: the folder came back (backFromAway) and room had not caught up
+	// with the team yet, so a restart must not share what is in it either.
+	Rejoin bool `json:"rejoin,omitempty"`
 }
 
 // newer reports whether version a (by author aid) beats b (by bid).
@@ -124,6 +127,7 @@ func (p *Peer) loadFiles() {
 		h.v, h.author = v, id
 		p.files[path] = h
 	}
+	p.rejoining = st.Rejoin
 }
 
 func (p *Peer) saveFiles() {
@@ -131,7 +135,7 @@ func (p *Peer) saveFiles() {
 		return
 	}
 	p.saveDirty = false
-	b, err := json.Marshal(stateFile{Room: p.room.ID, Dir: p.cfg.RoomDir, Files: p.files})
+	b, err := json.Marshal(stateFile{Room: p.room.ID, Dir: p.cfg.RoomDir, Files: p.files, Rejoin: p.rejoining && !p.synced})
 	if err != nil {
 		return
 	}
@@ -203,8 +207,27 @@ func isIgnoreFile(path string) bool {
 
 // canPublish holds back local changes until this process has seen the
 // team's state, so a stale copy of the folder cannot overwrite newer work.
+// After a fresh start the hold ends on its own, so the first to join can
+// share; a folder that came back (rejoining) waits for a teammate, unless
+// nobody else has ever been in the room.
 func (p *Peer) canPublish() bool {
 	if p.synced {
+		if p.rejoining {
+			p.rejoining = false
+			p.saveDirty = true
+		}
+		return true
+	}
+	if p.rejoining && p.othersKnown() {
+		// No time limit here: sharing an old copy is what this hold is for.
+		// It ends when the team's state matched ours (synced), or when a
+		// teammate's index has been read and everything it offered has
+		// arrived, or was refused.
+		if !p.indexDone || len(p.incoming) > 0 || time.Since(p.indexAt) < p.cfg.AnnounceEvery {
+			return false
+		}
+		p.synced = true
+		p.log.Info("caught up with the team", "why", "index read")
 		return true
 	}
 	wait := 3 * p.cfg.AnnounceEvery
@@ -242,11 +265,14 @@ func (p *Peer) composed(path string) string {
 
 // scanFiles looks for local changes and returns newly signed versions.
 func (p *Peer) scanFiles() []wire.Envelope {
-	p.reopenIfReplaced()
+	reopened := p.reopenIfReplaced()
 	if fi, err := p.root.Stat("log"); err != nil || !fi.IsDir() {
 		p.away = true
 		p.setFileError(LogMissing)
 		return nil
+	}
+	if reopened || p.away {
+		p.backFromAway()
 	}
 	p.away = false
 	type found struct {
@@ -601,7 +627,7 @@ func (p *Peer) onIndex(src uint64, m wire.Msg) {
 		p.sendTo(src, wire.Msg{T: "want-ver", Paths: want})
 	}
 	if m.Last {
-		p.indexDone = true
+		p.indexDone, p.indexAt = true, time.Now()
 	}
 }
 
@@ -960,7 +986,7 @@ func (p *Peer) apply(in *incoming) error {
 			if err != nil {
 				return err
 			}
-			p.collision(path, p.nameOf(in.author), kept, false)
+			p.note(notice{kind: noticeStale, path: path, by: p.nameOf(in.author), kept: kept})
 			present = false
 		}
 	}
@@ -979,7 +1005,11 @@ func (p *Peer) apply(in *incoming) error {
 		if mine && missed {
 			p.collision(path, p.nameOf(in.author), kept, w.Deleted)
 		} else if mine && p.undoes(cur.v, w, time.Now()) {
-			p.undone(path, p.nameOf(in.author), kept, w.Deleted)
+			kind := noticeReverted
+			if w.Deleted {
+				kind = noticeDeleted
+			}
+			p.note(notice{kind: kind, path: path, by: p.nameOf(in.author), kept: kept, sha: cur.v.SHA})
 		}
 	}
 	if w.Deleted {
@@ -1011,7 +1041,8 @@ const undoneWindow = 3 * time.Hour
 // undoes reports whether w, a teammate's version made after seeing mine (cur),
 // undoes mine rather than building on it: it brings back content from before
 // mine (a git checkout or reset, an undo), or deletes a version I made
-// recently, unless the same content is now at another path (a move).
+// recently, unless the same content is now at another path (a move; checked
+// again before the notice is written, in case the add comes in a later set).
 func (p *Peer) undoes(cur, w wire.FileVer, now time.Time) bool {
 	if !w.Deleted {
 		return slices.Contains(cur.Anc, w.SHA)
@@ -1019,32 +1050,7 @@ func (p *Peer) undoes(cur, w wire.FileVer, now time.Time) bool {
 	if now.Sub(time.UnixMilli(cur.Seq)) > undoneWindow {
 		return false
 	}
-	for q, h := range p.files {
-		if q != cur.Path && !h.v.Deleted && h.v.SHA == cur.SHA {
-			return false
-		}
-	}
-	for q, in := range p.incoming {
-		if q != cur.Path && !in.v.Deleted && in.v.SHA == cur.SHA {
-			return false
-		}
-	}
-	return true
-}
-
-// undone logs that a teammate's version replaced mine with an earlier one or
-// deleted it. Not a collision: they had mine. It is still my work gone from
-// the folder, so my status says so.
-func (p *Peer) undone(path, by, kept string, deleted bool) {
-	what := "replaced by " + by + "'s, which is an earlier version"
-	if deleted {
-		what = "deleted by " + by
-	}
-	text := fmt.Sprintf("undone: room/%s: my version was %s. Mine is kept at room/%s", path, what, kept)
-	if err := AppendLog(p.cfg.RoomDir, p.id, p.cfg.Display, text, time.Now()); err != nil {
-		p.log.Error("cannot log an undone version", "err", err.Error())
-	}
-	p.log.Info("undone", "path", path, "by", by, "kept", kept)
+	return !p.movedElsewhere(cur.Path, cur.SHA)
 }
 
 // nameOf is how an author's name reads, from their log.

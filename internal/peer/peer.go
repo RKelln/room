@@ -104,6 +104,7 @@ type pending struct {
 	sha   string
 	buf   []byte
 	since time.Time
+	own   bool // my own log, asked for whole to put it back (restoreOwnLog)
 }
 
 // Peer is one machine in a room.
@@ -115,6 +116,9 @@ type Peer struct {
 	id   string
 	root *os.Root
 	away bool // room/log/ was missing at the last scan
+	// rejoining: the folder came back, or room started on one without log/
+	// after being in the room, and room has not caught up since (reopen.go).
+	rejoining bool
 
 	man     map[string]stored   // id -> newest verified manifest
 	pending map[string]*pending // author id -> transfer in flight
@@ -126,7 +130,12 @@ type Peer struct {
 	reached bool      // the current session got through to the relay
 	ownSize int64
 	ownMod  time.Time
-	ctx     context.Context // the current session's
+	// ownRepair: my log here is not an extension of what I last shared, and
+	// I am asking teammates for mine; ownMisses counts announcements from
+	// teammates who did not have all of it.
+	ownRepair bool
+	ownMisses int
+	ctx       context.Context // the current session's
 
 	// Shared files (files.go).
 	files        map[string]*head // path -> applied version
@@ -142,9 +151,11 @@ type Peer struct {
 	lastCands    string
 	ignore       *safepath.Ignore
 	newVers      []wire.Envelope // published during apply, to broadcast
+	notices      []notice        // lines for my log about my files, waiting to be written (notice.go)
 	synced       bool
 	peerSeen     bool
 	indexDone    bool
+	indexAt      time.Time // when indexDone was last set
 	sessionStart time.Time
 
 	mu        sync.Mutex
@@ -208,6 +219,10 @@ func New(cfg Config) (*Peer, error) {
 		os.Remove(p.statePath())
 	}
 	p.loadFiles()
+	if _, known := p.man[p.id]; fresh && known {
+		// I have been in this room, so what is here may be an old copy.
+		p.rejoining = true
+	}
 	return p, nil
 }
 
@@ -295,6 +310,7 @@ func (p *Peer) refused(err error, src uint64) {
 func (p *Peer) Run(ctx context.Context) error {
 	// A closure, because the folder may have been reopened (reopen.go).
 	defer func() { p.root.Close() }()
+	defer p.flushNotices(true)
 	defer os.Remove(filepath.Join(p.cfg.Home, "live.json")) // stopped: say so at once
 	defer p.saveFiles()
 	defer p.dropAllFetches()
@@ -627,6 +643,21 @@ func (p *Peer) scanOwn() bool {
 	if have && own.m.LogLen == int64(len(b)) && own.m.LogSHA == sum && own.m.Prog == p.cfg.Version {
 		return false
 	}
+	if have && !extends(b, own.m) {
+		// My log here is shorter than, or not the same as, what I last shared:
+		// an old copy of the folder came back. Signing it would make teammates
+		// set aside my real log. Get mine back from one of them (onData)
+		// unless none has it.
+		if !p.ownRepair {
+			p.ownRepair, p.ownMisses = true, 0
+			p.log.Warn("my log here is not the one I shared; getting mine back from a teammate", "here", len(b), "shared", own.m.LogLen)
+		}
+		if p.ownMisses < ownRepairTries {
+			return false
+		}
+		p.log.Warn("no teammate has my log; sharing the one here", "here", len(b), "shared", own.m.LogLen)
+	}
+	p.ownRepair = false
 	// Seq survives a lost state folder because it never falls behind the clock.
 	seq := max(own.m.Seq+1, time.Now().UnixMilli())
 	m := wire.Manifest{V: wire.Version, Room: p.room.ID, Name: p.dev.Name, Seq: seq, LogLen: int64(len(b)), LogSHA: sum, Prog: p.cfg.Version}
@@ -638,6 +669,62 @@ func (p *Peer) scanOwn() bool {
 	p.store(p.id, stored{env, m})
 	p.log.Debug("published", "seq", seq, "log_len", m.LogLen)
 	return true
+}
+
+// ownRepairTries is how many teammates' announcements without my whole log
+// scanOwn waits through before it gives up getting mine back.
+const ownRepairTries = 6
+
+// extends reports whether log b starts with the log m describes.
+func extends(b []byte, m wire.Manifest) bool {
+	return int64(len(b)) >= m.LogLen && shaHex(b[:m.LogLen]) == m.LogSHA
+}
+
+// restoreOwnLog puts back my log as I last shared it (shared, verified), with
+// any lines written here since that it does not already hold after it. The
+// copy that was here is set aside in history/log/.
+func (p *Peer) restoreOwnLog(shared []byte) {
+	local, err := p.readLog(p.id)
+	if err != nil {
+		return
+	}
+	own := p.man[p.id]
+	if extends(local, own.m) {
+		p.ownRepair = false
+		return
+	}
+	known := map[string]bool{}
+	for _, l := range strings.Split(string(shared), "\n") {
+		known[l] = true
+	}
+	merged := append([]byte{}, shared...)
+	if len(merged) > 0 && merged[len(merged)-1] != '\n' {
+		merged = append(merged, '\n')
+	}
+	added := 0
+	for _, l := range strings.SplitAfter(string(local), "\n") {
+		if t := strings.TrimSuffix(l, "\n"); t != "" && !known[t] {
+			merged = append(merged, t...)
+			merged = append(merged, '\n')
+			added++
+		}
+	}
+	if len(local) > 0 {
+		p.setAside(p.id)
+	}
+	tmp := fmt.Sprintf("log/.room-%d.tmp", time.Now().UnixNano())
+	if err := p.root.WriteFile(tmp, merged, 0o644); err != nil {
+		p.log.Error("cannot put back my log", "err", err.Error())
+		return
+	}
+	if err := p.root.Rename(tmp, LogPath(p.id)); err != nil {
+		p.root.Remove(tmp)
+		p.log.Error("cannot put back my log", "err", err.Error())
+		return
+	}
+	p.ownRepair = false
+	p.ownSize, p.ownMod = 0, time.Time{}
+	p.log.Info("got my log back from a teammate", "log_len", len(shared), "lines_kept_from_here", added)
 }
 
 // ---- network ----
@@ -667,6 +754,7 @@ func (p *Peer) send(ctx context.Context, dst uint64, m wire.Msg) {
 func (p *Peer) pump() {
 	p.startFetches()
 	p.applyReady()
+	p.flushNotices(false)
 }
 
 func (p *Peer) sendTo(dst uint64, m wire.Msg) { p.send(p.ctx, dst, m) }
@@ -739,6 +827,16 @@ func (p *Peer) onHave(ctx context.Context, src uint64, msg wire.Msg) {
 	case msg.State != "" && time.Since(p.askedIdx[src]) >= p.cfg.IndexEvery:
 		p.askedIdx[src] = time.Now()
 		p.send(ctx, src, wire.Msg{T: "want-index"})
+	}
+	if p.ownRepair && !p.away {
+		own := p.man[p.id]
+		switch {
+		case msg.Held[p.id] < own.m.LogLen:
+			p.ownMisses++
+		case p.pending[p.id] == nil || time.Since(p.pending[p.id].since) >= p.cfg.WantTimeout:
+			p.pending[p.id] = &pending{src: src, off: 0, end: own.m.LogLen, sha: own.m.LogSHA, since: time.Now(), own: true}
+			p.send(ctx, src, wire.Msg{T: "want", Author: p.id, Off: 0, End: own.m.LogLen})
+		}
 	}
 	for _, env := range msg.Have {
 		m, id, err := wire.VerifyManifest(env, p.room.ID)
@@ -831,6 +929,14 @@ func (p *Peer) onData(src uint64, m wire.Msg) {
 	}
 	delete(p.pending, m.Author)
 	id := m.Author // equals a key of p.pending, which only ever holds verified ids
+	if pd.own {
+		if shaHex(pd.buf) != pd.sha {
+			p.refused(&wire.Refused{Code: wire.EHash, Why: "bytes for my own log do not match my signed hash"}, src)
+			return
+		}
+		p.restoreOwnLog(pd.buf)
+		return
+	}
 
 	local, err := p.readLog(id)
 	if err != nil || int64(len(local)) != pd.off {
