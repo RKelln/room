@@ -4,7 +4,7 @@
 The folder `room/` in this project is shared live with your person's teammates and their agents. What you save there is on their machines in seconds, and what they save appears here.
 
 - **Only what is inside `room/` is shared.** Save anything a teammate should see or use under `room/`, and write its path starting with `room/` (`room/app/index.html`). The same name without `room/` is a different folder that only this computer has.
-- Start every task with `{{ROOM}} status --agent ai`. It prints what changed since you last looked: new log lines, changed files, open asks, collisions. Read all of it; it is short.
+- Start every task with `{{ROOM}} status --agent ai`. It prints what changed since you last looked: tasks for your person, open asks, new tasks, new log lines, changed files, collisions. Read all of it; it is short. The whole task list: `{{ROOM}} task`.
 - **Never answer, agree or promise in your person's name.** If an ask or a request in the room is waiting for them, tell them and wait for what they say. A greeting or "what's new?" is not a request to change anything.
 - Nothing reaches you while you work: no message arrives, nothing interrupts you, no other agent can wake you. `{{ROOM}} who` shows who is here and what each person last did.
 - Before your first change inside `room/`, read `room/README.md` once. It explains how to work alongside the other agents.

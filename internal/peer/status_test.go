@@ -42,14 +42,14 @@ func TestStatusAskClaim(t *testing.T) {
 	a.waitStatus(t, "room: connected, 1 teammate")
 
 	tag, err := Ask(b.dir, b.ID(), "dev", "dev/codex", "which map library?", time.Now())
-	if err != nil || tag != "#dev-1" {
+	if err != nil || tag != "dev-1" {
 		t.Fatalf("ask: %q %v", tag, err)
 	}
-	if tag2, _ := Ask(b.dir, b.ID(), "dev", "dev", "and which colours?", time.Now()); tag2 != "#dev-2" {
+	if tag2, _ := Ask(b.dir, b.ID(), "dev", "dev", "and which colours?", time.Now()); tag2 != "dev-2" {
 		t.Fatalf("second ask got %q", tag2)
 	}
-	out := a.waitStatus(t, "#dev-1")
-	if !strings.Contains(out, "[dev/codex] which map library?") || !strings.Contains(out, "#dev-2") {
+	out := a.waitStatus(t, "dev-1")
+	if !strings.Contains(out, "[dev/codex] which map library?") || !strings.Contains(out, "dev-2") {
 		t.Fatalf("asks not listed:\n%s", out)
 	}
 
@@ -62,9 +62,9 @@ func TestStatusAskClaim(t *testing.T) {
 	}
 	waitFor(t, "claim on B", func() bool { return strings.Contains(b.read(a.ID()), "claim room/app/map") })
 	b.write(t, "app/map/x.js", "x")
-	a.say(t, "re #dev-1: leaflet, from the CDN")
+	a.say(t, "re dev-1: leaflet, from the CDN")
 	waitFor(t, "x.js on A", func() bool { return a.has("app/map/x.js", "x") })
-	waitFor(t, "A's answer on B", func() bool { return strings.Contains(b.read(a.ID()), "re #dev-1") })
+	waitFor(t, "A's answer on B", func() bool { return strings.Contains(b.read(a.ID()), "re dev-1") })
 	time.Sleep(100 * time.Millisecond) // let A save state.json
 
 	out = a.status(t)
@@ -72,19 +72,19 @@ func TestStatusAskClaim(t *testing.T) {
 		"room/app/map/x.js  new, by dev",
 		"(room/app/map/ is amira's)",
 		"owners: room/app/map/ amira",
-		"#dev-2",
+		"dev-2",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("A's status lacks %q", want)
 		}
 	}
-	if strings.Contains(out, "#dev-1 ") {
+	if strings.Contains(out, "dev-1 ") {
 		t.Error("an answered ask is still open")
 	}
 	if again := a.status(t); !strings.Contains(again, "nothing new since") {
 		t.Errorf("second status should be quiet:\n%s", again)
 	}
-	if bs := b.status(t); !strings.Contains(bs, "re #dev-1: leaflet") {
+	if bs := b.status(t); !strings.Contains(bs, "re dev-1: leaflet") {
 		t.Errorf("B should see the answer as a new line:\n%s", bs)
 	}
 

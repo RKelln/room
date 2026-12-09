@@ -94,7 +94,7 @@ func TestMentionsOutsideRoom(t *testing.T) {
 		"words are in room/words/words.js":       "",
 		"words/words.js has the EN/ES text":      "",
 		"updated AGENTS.md, see https://x.y/a/b": "",
-		"and/or 3.5 e.g. re #ana-1":              "",
+		"and/or 3.5 e.g. re ana-1":               "",
 	} {
 		got := strings.Join(Mentions(room, project, text), "\n")
 		if want == "" && got != "" || !strings.Contains(got, want) {
@@ -117,7 +117,7 @@ func TestNamesAsTypedAndTwins(t *testing.T) {
 	AppendLog(dir, "ana-22222222", "Ana/claude", "joined", now)
 	AppendLog(dir, "member-33333333", "李伟", "joined", now)
 	out, _ := Who(home, dir, "member-33333333", "room", now)
-	for _, want := range []string{"Ana #1111", "Ana/claude #2222", "李伟 (you)"} {
+	for _, want := range []string{"Ana (key 1111)", "Ana/claude (key 2222)", "李伟 (you)"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("who lacks %q:\n%s", want, out)
 		}
@@ -126,14 +126,14 @@ func TestNamesAsTypedAndTwins(t *testing.T) {
 	if !same || len(names) != 2 {
 		t.Errorf("teammates %q, same %v", names, same)
 	}
-	// Two people called Ana do not both get #ana-1.
+	// Two people called Ana do not both get ana-1.
 	first, _ := Ask(dir, "ana-11111111", "ana", "Ana", "one?", now)
 	second, _ := Ask(dir, "ana-22222222", "ana", "Ana", "two?", now)
-	if first != "#ana-1" || second != "#ana-2" {
+	if first != "ana-1" || second != "ana-2" {
 		t.Errorf("tags %s %s", first, second)
 	}
-	AppendLog(dir, "member-33333333", "李伟", "Re: #ana-1 yes", now)
-	if s, _ := Status(home, dir, "member-33333333", "", "room", now); strings.Contains(s, "#ana-1 ") || !strings.Contains(s, "#ana-2 ") {
+	AppendLog(dir, "member-33333333", "李伟", "Re: ana-1 yes", now)
+	if s, _ := Status(home, dir, "member-33333333", "", "room", now); strings.Contains(s, "ana-1 ") || !strings.Contains(s, "ana-2 ") {
 		t.Errorf("answered ask still open, or the other closed:\n%s", s)
 	}
 }

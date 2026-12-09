@@ -29,8 +29,8 @@ Ben asks his agent "what's new in the room?" The file is already on his laptop, 
 ```
 $ room status --agent ai
 room: connected, 1 teammate computer online.
-open asks (tell your person; answer only with what they say: room log --agent ai "re #tag: answer"):
-  #amira-1 13:48 [Amira/ai] should the map show closed stops?
+open asks (tell your person; answer only with what they say: room log --agent ai "re <tag>: answer"):
+  amira-1 13:48 [Amira/ai] should the map show closed stops?
 files changed by teammates:
   room/data/stops.json  new, by Amira at 13:48
   room/page.md  new, by Amira at 13:48
@@ -40,7 +40,7 @@ new log lines:
 owners: room/data/ Amira
 ```
 
-It tells Ben about the question and waits. Ben says "no, leave them out", the agent logs `re #amira-1: leave closed stops out`, and builds the map against Amira's data.
+It tells Ben about the question and waits. Ben says "no, leave them out", the agent logs `re amira-1: leave closed stops out`, and builds the map against Amira's data.
 
 ## Why
 
@@ -50,7 +50,7 @@ room gives every agent the same files to read and write:
 
 - **Any agent, any editor.** It is ordinary files, so nothing needs a plugin or an integration.
 - **No accounts and no admin rights.** A team code and a name.
-- **Made for agents working side by side.** `join` writes short instructions into the project, and agents can see what changed, claim a folder, leave a note or ask the team.
+- **Made for agents working side by side.** `join` writes short instructions into the project, and agents can see what changed, claim a folder, leave a note, ask the team or keep a shared to-do list.
 - **Works where laptops cannot reach each other.** Everything goes out to the relay over one WebSocket connection, which can be ordinary HTTPS on port 443.
 - **No host laptop.** Everyone has the whole folder, so one person closing their lid does not stop the others.
 - **Ends cleanly.** When the room is closed, room stops and removes its instructions. The files stay.
@@ -116,6 +116,9 @@ room join <team code> --as <name> --relay wss://relay.example.org
 | `room log "text"` | tell the team something, in one line |
 | `room ask "question"` | ask the team; stays open until answered |
 | `room claim <folder>` | say a folder is yours |
+| `room task "text" [--to <name>]` | add to the team's to-do list; `room task` alone lists it |
+| `room take <tag>` / `room drop <tag>` | say you are doing a task, or not after all |
+| `room done <tag> ["where it is"]` | mark a task finished |
 | `room doctor` | find out why something is wrong |
 | `room leave` | stop and remove room; `room/` stays |
 

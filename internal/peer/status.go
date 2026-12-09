@@ -15,7 +15,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
-	"strconv"
 	"strings"
 	"time"
 
@@ -84,8 +83,8 @@ type LogLine struct {
 
 var (
 	lineRE  = regexp.MustCompile(`^- (\d\d:\d\d) \[([^\]]*)\] (.*)$`)
-	askRE   = regexp.MustCompile(`^ask (#[a-z][a-z0-9]{0,19}-\d+): (.*)$`)
-	reRE    = regexp.MustCompile(`(?i)\bre:? (#[a-z][a-z0-9]{0,19}-\d+)`)
+	askRE   = regexp.MustCompile(`^ask (` + tagPat + `): (.*)$`)
+	reRE    = regexp.MustCompile(`(?i)\bre:? (` + tagPat + `)\b`)
 	claimRE = regexp.MustCompile(`^(claim|release) (.+)$`)
 )
 
@@ -118,19 +117,8 @@ func Ask(roomDir, id, name, who, text string, now time.Time) (string, error) {
 	if CleanLine(text) == "" {
 		return "", errors.New("say what you are asking: room ask \"question\"")
 	}
-	n := 1
-	// Counted over every log, so two people with the same name do not both ask
-	// "#ana-1" (unless they ask before either has seen the other's).
-	for _, lines := range readLogs(roomDir) {
-		for _, l := range lines {
-			if m := askRE.FindStringSubmatch(l.Text); m != nil && strings.HasPrefix(m[1], "#"+name+"-") {
-				if k, err := strconv.Atoi(strings.TrimPrefix(m[1], "#"+name+"-")); err == nil && k >= n {
-					n = k + 1
-				}
-			}
-		}
-	}
-	tag := fmt.Sprintf("#%s-%d", name, n)
+	logs := readLogs(roomDir)
+	tag := nextTag(logs, name)
 	return tag, AppendLog(roomDir, id, who, "ask "+tag+": "+text, now)
 }
 
@@ -500,14 +488,22 @@ func Status(home, roomDir, myID, reader, roomCmd string, now time.Time) (string,
 		}
 	}
 
-	// Asks: open means nobody has written "re #tag" anywhere.
-	answered := map[string]bool{}
+	// Asks: open means nobody has written "re #tag" (or "done #tag") anywhere.
+	answered := doneTags(logs)
 	for _, lines := range logs {
 		for _, l := range lines {
+			if taskRE.MatchString(l.Text) {
+				continue // a task's text may mention a tag; it answers nothing
+			}
 			for _, m := range reRE.FindAllStringSubmatch(l.Text, -1) {
-				answered[m[1]] = true
+				answered[canon(m[1])] = true
 			}
 		}
+	}
+	tasks := readTasks(logs)
+	seenAt := map[string]int{} // each log's place before this reading
+	for id := range logs {
+		seenAt[id] = cur.Logs[id]
 	}
 	var asks []LogLine
 	var collisions, fresh []LogLine
@@ -521,7 +517,7 @@ func Status(home, roomDir, myID, reader, roomCmd string, now time.Time) (string,
 		lines := logs[id]
 		seen := min(cur.Logs[id], len(lines))
 		for i, l := range lines {
-			if m := askRE.FindStringSubmatch(l.Text); m != nil && !answered[m[1]] {
+			if m := askRE.FindStringSubmatch(l.Text); m != nil && !answered[canon(m[1])] {
 				asks = append(asks, l)
 				if i >= seen {
 					newAsks++
@@ -535,6 +531,8 @@ func Status(home, roomDir, myID, reader, roomCmd string, now time.Time) (string,
 				collisions = append(collisions, l)
 			case id == myID, askRE.MatchString(l.Text):
 				// my own notes I know about; asks are listed above
+			case taskRE.MatchString(l.Text):
+				// listed with the tasks
 			default:
 				fresh = append(fresh, l)
 			}
@@ -622,7 +620,36 @@ func Status(home, roomDir, myID, reader, roomCmd string, now time.Time) (string,
 		}
 		return s
 	}
-	if !first && len(collisions)+newAsks+len(changed)+len(fresh) == 0 {
+	// Tasks: the person's own in full, new ones first; of the rest, only the
+	// new ones, so a long list does not crowd out the news.
+	var forMe, forMeOld, newOther []string
+	otherOpen := 0
+	myPlain := plainOf(myID)
+	for _, t := range tasks {
+		if t.Done {
+			continue
+		}
+		isNew := first || t.index >= seenAt[t.author]
+		switch {
+		case isFor(t, myName, myPlain) && isNew:
+			forMe = append(forMe, t.String())
+		case isFor(t, myName, myPlain):
+			forMeOld = append(forMeOld, t.String())
+		default:
+			otherOpen++
+			if isNew && t.author != myID {
+				newOther = append(newOther, t.String())
+			}
+		}
+	}
+	newTasks := len(newOther)
+	for _, t := range tasks {
+		if !t.Done && isFor(t, myName, myPlain) && t.author != myID && t.index >= seenAt[t.author] {
+			newTasks++
+		}
+	}
+	forMe = append(forMe, forMeOld...)
+	if !first && len(collisions)+newAsks+newTasks+len(changed)+len(fresh) == 0 {
 		since := "last time"
 		if !cur.When.IsZero() {
 			since = cur.When.Format("15:04")
@@ -640,12 +667,17 @@ func Status(home, roomDir, myID, reader, roomCmd string, now time.Time) (string,
 		out = append(out, fmt.Sprintf("first status %s: %d shared files, %d logs. From now on this lists only what is new.", who, live2, len(logs)))
 	}
 	section("collisions (read both versions, merge into one file, then log \"merged <file>\"):", strs(collisions), 6, true, "Read room/log/.")
+	section(fmt.Sprintf("tasks for %s (tell your person; when they say one is finished: %s done --agent ai <tag> \"where it is\"):", myName, roomCmd), forMe, 6, false, fmt.Sprintf("Run: %s task", roomCmd))
 	var askLines []string
 	for _, a := range asks {
 		m := askRE.FindStringSubmatch(a.Text)
-		askLines = append(askLines, fmt.Sprintf("%s %s [%s] %s", m[1], a.Time, a.Who, m[2]))
+		askLines = append(askLines, fmt.Sprintf("%s %s [%s] %s", canon(m[1]), a.Time, a.Who, m[2]))
 	}
-	section(fmt.Sprintf("open asks (tell your person; answer only with what they say: %s log --agent ai \"re #tag: answer\"):", roomCmd), askLines, 8, false, "Read room/log/.")
+	section(fmt.Sprintf("open asks (tell your person; answer only with what they say: %s log --agent ai \"re <tag>: answer\"):", roomCmd), askLines, 8, false, "Read room/log/.")
+	section(fmt.Sprintf("new open tasks (if your person says they will do one: %s take --agent ai <tag>):", roomCmd), newOther, 6, false, fmt.Sprintf("Run: %s task", roomCmd))
+	if rest := otherOpen - len(newOther); rest > 0 && budget() > 0 {
+		out = append(out, fmt.Sprintf("%d other open task(s), not new; the full list: %s task", rest, roomCmd))
+	}
 	if !first {
 		section("files changed by teammates:", changed, 10, false, "List room/ to see them all.")
 	}

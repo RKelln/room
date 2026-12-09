@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -76,6 +77,14 @@ func main() {
 		err = cmdAsk(os.Args[2:])
 	case "claim":
 		err = cmdClaim(os.Args[2:])
+	case "task", "tasks":
+		err = cmdTask(os.Args[2:])
+	case "take":
+		err = cmdTake(os.Args[2:])
+	case "done":
+		err = cmdDone(os.Args[2:])
+	case "drop":
+		err = cmdDrop(os.Args[2:])
 	case "relay":
 		err = cmdRelay(os.Args[2:])
 	case "mint":
@@ -114,13 +123,17 @@ func usage(w io.Writer) {
   room status                         what changed since I last looked
   room who                            who is here, and what each person last did
   room log "text"                     tell the team something, in one line
-  room ask "question"                 ask the team; stays open until a line says "re #tag"
+  room ask "question"                 ask the team; stays open until a line says "re <tag>"
   room claim <folder> [--release]     say a folder is mine (or no longer mine)
+  room task "text" [--to <name>]      add to the team's to-do list; "room task" alone lists it
+  room take <tag>                     say you are doing a task (room take ben-3)
+  room drop <tag>                     give a task back
+  room done <tag> ["where it is"]     mark a task finished
   room run                            restart it (any command starts it if it stopped)
   room doctor [--report]              something wrong? this says what, and what to do
   room leave                          stop and remove room from this computer; room/ stays
 
-AI agents add --agent ai to status, log, ask and claim.
+AI agents add --agent ai to status, log, ask, claim, task, take, drop and done.
 
   room relay [--addr host:port] [--rooms file] [--max-per-room n]
                                       run a relay (the server side)
@@ -433,8 +446,12 @@ func cmdLog(args []string) error {
 	if len(found) > 0 {
 		fmt.Printf("That answers %s.\n", strings.Join(found, ", "))
 	}
-	if len(unknown) > 0 {
-		fmt.Printf("Note: nobody has asked %s, so no ask was answered.\n", strings.Join(unknown, ", "))
+	for _, tag := range unknown {
+		if t, _ := peer.FindTask(c.Dir, tag); len(t) > 0 {
+			fmt.Printf("Note: %s is a task, so this is a comment on it and it stays open. When it is finished: %s done%s %s\n", tag, roomCmd(), agentFlag(label), tag)
+		} else {
+			fmt.Printf("Note: nobody has asked %s, so no ask was answered.\n", tag)
+		}
 	}
 	notePaths(c, text)
 	return nil
@@ -521,7 +538,11 @@ func cmdAsk(args []string) error {
 	if err != nil {
 		return err
 	}
-	tag, err := peer.Ask(c.Dir, dev.ID(), c.Name, who, text, time.Now())
+	var tag string
+	err = withTagLock(func() error {
+		tag, err = peer.Ask(c.Dir, dev.ID(), c.Name, who, text, time.Now())
+		return err
+	})
 	if err != nil {
 		return err
 	}
@@ -572,6 +593,253 @@ func cmdClaim(args []string) error {
 		fmt.Println("Note:", note)
 	} else if _, err := os.Stat(filepath.Join(c.Dir, filepath.FromSlash(folder))); err != nil {
 		fmt.Printf("It is empty so far. Save the work inside %s: only room/ is shared.\n", shown)
+	}
+	return nil
+}
+
+// cmdTask adds a task, or with no text lists the open ones.
+func cmdTask(args []string) error {
+	if note := closedNote(); note != "" {
+		fmt.Println(note)
+		return nil
+	}
+	// --to first: agentArgs refuses options it does not know.
+	to, toGiven := "", false
+	var kept []string
+	for i := 0; i < len(args); i++ {
+		if n, v, has := cutFlag(args[i], "to"); n != "" {
+			if !has {
+				if i+1 >= len(args) || isFlag(args[i+1]) {
+					return errors.New(`--to needs a name: room task "make the logo" --to Mei (put a name with a space in quotes: --to "Mei Chen")`)
+				}
+				i++
+				v = args[i]
+			}
+			to, toGiven = peer.CleanFor(v), true
+			continue
+		}
+		kept = append(kept, args[i])
+	}
+	label, _, rest, err := agentArgs(kept)
+	if err != nil {
+		return err
+	}
+	text := strings.Join(rest, " ")
+	if peer.CleanLine(text) == "" {
+		if toGiven {
+			return errors.New(`say what needs doing: room task "make the logo" --to Mei`)
+		}
+		if note := closedNote(); note != "" {
+			fmt.Println(note)
+			return nil
+		}
+		c, dev, _, err := me("")
+		if err != nil {
+			return err
+		}
+		fmt.Print(peer.TaskList(c.Dir, dev.ID(), roomCmd(), agentFlag(label)))
+		return nil
+	}
+	c, dev, who, err := me(label)
+	if err != nil {
+		return err
+	}
+	if strings.EqualFold(to, "anyone") {
+		to = ""
+	}
+	if to != "" {
+		// --to Mei Chen, unquoted: "Chen" ended up in the text.
+		// That is a guess, so it only stops when the longer name is someone's.
+		if len(rest) > 0 {
+			both := to + " " + rest[len(rest)-1]
+			if peer.IsDisplayName(c.Dir, both) {
+				return fmt.Errorf("nothing was added: put the name in quotes, --to %q, or it is read as %q plus a word of the task", both, to)
+			}
+		}
+	}
+	var tag string
+	err = withTagLock(func() error {
+		tag, err = peer.AddTask(c.Dir, dev.ID(), c.Name, who, to, text, time.Now())
+		return err
+	})
+	if err != nil {
+		return err
+	}
+	af := agentFlag(label)
+	if to == "" {
+		fmt.Printf("added %s, for anyone. It is on everyone's list until someone runs: %s done%s %s\n", tag, roomCmd(), af, tag)
+	} else {
+		fmt.Printf("added %s, for %s. It shows first in their status until someone runs: %s done%s %s\n", tag, to, roomCmd(), af, tag)
+		if ok, names := peer.KnownName(c.Dir, to); !ok {
+			fmt.Printf("Note: nobody called %q has joined this room yet (here: %s). If that is a typo: %s done%s %s \"typo\", then add it again.\n", to, strings.Join(names, ", "), roomCmd(), af, tag)
+		}
+	}
+	fmt.Println("Nobody is alerted, so say it out loud too.")
+	notePaths(c, text)
+	return nil
+}
+
+// agentFlag is " --agent ai" for advice to an agent, so it copies the
+// command it should run.
+func agentFlag(label string) string {
+	if label != "" {
+		return " --agent ai"
+	}
+	return ""
+}
+
+// withTagLock runs f holding a lock in ~/.room, so asks and tasks added at
+// once on one machine (an agent's parallel commands) get different tags.
+func withTagLock(f func() error) error {
+	file, err := os.OpenFile(filepath.Join(home(), "tag.lock"), os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return f() // no lock is better than no task
+	}
+	defer file.Close()
+	for i := 0; i < 250 && lockFile(file, true) != nil; i++ {
+		time.Sleep(20 * time.Millisecond)
+	}
+	return f()
+}
+
+// isFlag reports whether an argument is an option rather than a value.
+func isFlag(a string) bool {
+	for _, dash := range []string{"--", "—", "–"} {
+		if strings.HasPrefix(a, dash) {
+			return true
+		}
+	}
+	return false
+}
+
+// taskArg pulls the one tag out of args, and the rest as a note.
+func taskArg(args []string, cmd string) (label, tag, note string, err error) {
+	label, _, rest, err := agentArgs(args)
+	if err != nil {
+		return "", "", "", err
+	}
+	if len(rest) == 0 || peer.NormalTag(rest[0]) == "" {
+		return "", "", "", fmt.Errorf("name the task by its tag: %s %s ben-3. %s task lists them. (A # before the tag starts a comment in a shell and loses it: leave it out.)", roomCmd(), cmd, roomCmd())
+	}
+	return label, peer.NormalTag(rest[0]), strings.Join(rest[1:], " "), nil
+}
+
+// oneTask finds the single task a tag names, or says why there is none.
+func oneTask(c config, tag string) (peer.Task, error) {
+	found, isAsk := peer.FindTask(c.Dir, tag)
+	switch {
+	case len(found) == 1:
+		return found[0], nil
+	case len(found) > 1:
+		var tags []string
+		for _, t := range found {
+			tags = append(tags, t.Tag)
+		}
+		return peer.Task{}, fmt.Errorf("two people wrote %s, so nothing was changed. Use the longer tag of the one you mean: %s (%s task lists them)", tag, strings.Join(tags, " or "), roomCmd())
+	case isAsk:
+		return peer.Task{}, fmt.Errorf("%s is a question, not a task. Answer it with your person's answer: %s log --agent ai \"re %s: answer\"", tag, roomCmd(), tag)
+	}
+	return peer.Task{}, fmt.Errorf("there is no task %s. %s task lists them (a new one can take a few seconds to arrive)", tag, roomCmd())
+}
+
+func cmdTake(args []string) error {
+	label, tag, _, err := taskArg(args, "take")
+	if err != nil {
+		return err
+	}
+	c, dev, who, err := me(label)
+	if err != nil {
+		return err
+	}
+	t, err := oneTask(c, tag)
+	if err != nil {
+		return err
+	}
+	now := time.Now()
+	if t.Done {
+		// A plain take never undoes a done; reopening is said out loud, with
+		// how many dones it answers, so no clock is needed to order it.
+		if err := peer.AppendLog(c.Dir, dev.ID(), who, fmt.Sprintf("reopen %s: after %d done", t.Full, t.Dones), now); err != nil {
+			return err
+		}
+	}
+	if err := peer.AppendLog(c.Dir, dev.ID(), who, "take "+t.Full, now); err != nil {
+		return err
+	}
+	fmt.Printf("%s is yours (logged): %s\n", t.Tag, t.Text)
+	if t.Done {
+		fmt.Printf("Note: %s had marked it done, so it is open again.\n", t.DoneBy)
+	}
+	var others []string
+	for _, n := range t.Takers {
+		if !strings.EqualFold(n, c.Display) {
+			others = append(others, n)
+		}
+	}
+	if len(others) > 0 {
+		fmt.Printf("Note: %s took it already. Agree between you who does it.\n", strings.Join(others, " and "))
+	}
+	return nil
+}
+
+func cmdDrop(args []string) error {
+	label, tag, _, err := taskArg(args, "drop")
+	if err != nil {
+		return err
+	}
+	c, dev, who, err := me(label)
+	if err != nil {
+		return err
+	}
+	t, err := oneTask(c, tag)
+	if err != nil {
+		return err
+	}
+	if !slices.ContainsFunc(t.Takers, func(n string) bool { return strings.EqualFold(n, c.Display) }) {
+		fmt.Printf("%s was not yours, so nothing changed: %s\n", t.Tag, t.Text)
+		return nil
+	}
+	if err := peer.AppendLog(c.Dir, dev.ID(), who, "drop "+t.Full, time.Now()); err != nil {
+		return err
+	}
+	fmt.Printf("%s is no longer yours (logged). It stays on the list: %s\n", t.Tag, t.Text)
+	return nil
+}
+
+func cmdDone(args []string) error {
+	label, tag, note, err := taskArg(args, "done")
+	if err != nil {
+		return err
+	}
+	c, dev, who, err := me(label)
+	if err != nil {
+		return err
+	}
+	_, isAsk := peer.FindTask(c.Dir, tag)
+	var t peer.Task
+	if !isAsk {
+		if t, err = oneTask(c, tag); err != nil {
+			return err
+		}
+		tag = t.Full
+	}
+	line := "done " + tag
+	if peer.CleanLine(note) != "" {
+		line += ": " + note
+	}
+	if err := peer.AppendLog(c.Dir, dev.ID(), who, line, time.Now()); err != nil {
+		return err
+	}
+	switch {
+	case isAsk:
+		fmt.Printf("closed the ask %s (logged).\n", tag)
+	case t.Done:
+		fmt.Printf("%s was already marked done by %s; logged again.\n", t.Tag, t.DoneBy)
+	default:
+		fmt.Printf("%s is done (logged): %s\n", t.Tag, t.Text)
+	}
+	if peer.CleanLine(note) != "" {
+		notePaths(c, note)
 	}
 	return nil
 }

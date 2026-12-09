@@ -27,7 +27,7 @@ func whoTest(t *testing.T) (home, dir string) {
 		f.Close()
 	}
 	write("amira-aaaa1111", "- 09:10 [amira] claimed app/map\n- 12:41 [amira/claude] added ward boundary data -> room/data/wards.geojson\n")
-	write("dev-bbbb2222", "- 11:58 [dev] re #dev-1: yes, use the CDN\n")
+	write("dev-bbbb2222", "- 11:58 [dev] re dev-1: yes, use the CDN\n")
 	return home, dir
 }
 
@@ -40,7 +40,7 @@ func TestWhoSnapshot(t *testing.T) {
 	}
 	t.Logf("who:\n%s", out)
 
-	if strings.Contains(out, "dev #dev-1") {
+	if strings.Contains(out, "dev dev-1") {
 		t.Fatalf("log line lost its shape:\n%s", out)
 	}
 	// Newest line first, one line per person: amira's 12:41, not her 09:10.
@@ -50,7 +50,7 @@ func TestWhoSnapshot(t *testing.T) {
 		if strings.Contains(l, "[amira/claude]") || strings.Contains(l, "amira/claude") {
 			amira = i
 		}
-		if strings.Contains(l, "dev") && strings.Contains(l, "#dev-1") {
+		if strings.Contains(l, "dev") && strings.Contains(l, "dev-1") {
 			dev = i
 		}
 	}

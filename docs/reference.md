@@ -5,10 +5,15 @@
 | Command | Notes |
 |---|---|
 | `room join <code> --as <name>` | run once, in the project folder. Options below. |
-| `room status [--agent ai]` | at most 40 lines of what changed since that reader last ran it: connection, collisions, open asks, changed files, new log lines, owners, files not being shared and why |
+| `room status [--agent ai]` | at most 40 lines of what changed since that reader last ran it: connection, collisions, this person's open tasks (new ones first), open asks, other people's tasks that are new since last time (and a count of the rest), changed files, new log lines, owners, files not being shared and why |
 | `room who` | the room as it stands; keeps no place. A person's last line is not proof they are still there. |
 | `room log "text" [--agent ai]` | adds a line to your own log and prints it |
-| `room ask "question" [--agent ai]` | logs an ask with a tag such as `#dev-2`; a log line saying `re #dev-2` answers it |
+| `room ask "question" [--agent ai]` | logs an ask with a tag such as `dev-2`; a log line saying `re dev-2` answers it |
+| `room task "text" [--to <name>] [--agent ai]` | adds a task with a tag such as `dev-3`, for one person or (without `--to`) for anyone. Asks and tasks share one counter. `take`, `drop`, `done` and `reopen` lines name the full tag, which adds four characters of the author's key (`dev-3.a5bf`): if two people with the same name write the same tag before seeing each other, both tasks are kept, shown by full tag, and each command still reaches the one meant. Parallel `task` and `ask` commands on one machine take turns, so they never share a tag. With no text, lists open tasks and the latest finished ones. |
+| `room task "text" --to "Mei Chen"` | a name with a space goes in quotes; unquoted, room refuses and says so when it can tell |
+| `room take <tag> [--agent ai]` | says you are doing it; it moves to your list. Several people may take one; all are shown. Taking a finished task opens it again, with a `reopen` line that records how many dones it saw; otherwise a done is final. Nothing depends on laptop clocks or time zones. |
+| `room drop <tag> [--agent ai]` | gives it back; it stays on the list. Changes nothing if you had not taken it. |
+| `room done <tag> ["note"] [--agent ai]` | marks it finished; anyone may. Also closes an ask. A `re dev-3` line on a task is a comment and leaves it open. Tags have no `#`, because in a shell it starts a comment; lines written with one by room 0.3.0 still read. |
 | `room claim <folder> [--release] [--agent ai]` | soft ownership, recorded in your log and under "Who owns what" in `room/page.md` |
 | `room run [--foreground]` | restart the background process, or run it in the terminal |
 | `room doctor [--report]` | checks everything in order and stops at the first failure with the next step |

@@ -22,15 +22,25 @@ func Answers(roomDir, text string) (found, unknown []string) {
 	for _, lines := range readLogs(roomDir) {
 		for _, l := range lines {
 			if m := askRE.FindStringSubmatch(l.Text); m != nil {
-				asked[m[1]] = true
+				asked[canon(m[1])] = true
 			}
 		}
 	}
+	logs := readLogs(roomDir)
 	for _, m := range reRE.FindAllStringSubmatch(text, -1) {
-		if asked[m[1]] {
-			found = append(found, m[1])
-		} else {
-			unknown = append(unknown, m[1])
+		tag := canon(m[1])
+		if asked[tag] {
+			found = append(found, tag)
+			continue
+		}
+		// Without a "#", "re: covid-19" is prose. Only a tag that starts with
+		// someone's name here, or was written with "#", looks meant.
+		meant := strings.HasPrefix(m[1], "#")
+		for id := range logs {
+			meant = meant || nameOf(tag) == plainOf(id)
+		}
+		if meant {
+			unknown = append(unknown, tag)
 		}
 	}
 	return found, unknown

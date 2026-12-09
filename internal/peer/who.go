@@ -87,7 +87,7 @@ func Who(home, roomDir, myID, roomCmd string, now time.Time) (string, error) {
 		text := clip(p.line.Text, whoMaxText)
 		name := p.line.Who
 		if same[p.id] {
-			name += " #" + shortTag(p.id) // two people use this name
+			name += " (key " + shortTag(p.id) + ")" // two people use this name
 		}
 		if p.id == myID {
 			name += " (you)"
@@ -101,6 +101,19 @@ func Who(home, roomDir, myID, roomCmd string, now time.Time) (string, error) {
 			parts = append(parts, RoomPath(roomDir, f)+": "+strings.Join(own[f], " and "))
 		}
 		out = append(out, clip("owners: "+strings.Join(parts, "; "), 300))
+	}
+
+	open, mine := 0, 0
+	for _, t := range readTasks(logs) {
+		if !t.Done {
+			open++
+			if isFor(t, nameIn(logs, myID), plainOf(myID)) {
+				mine++
+			}
+		}
+	}
+	if open > 0 {
+		out = append(out, fmt.Sprintf("tasks: %d open, %d of them for you. The list: %s task", open, mine, roomCmd))
 	}
 
 	out = append(out, fmt.Sprintf("this is the room as it is. What changed since you last looked: %s status", roomCmd))
