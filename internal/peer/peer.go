@@ -135,7 +135,6 @@ type Peer struct {
 	// teammates who did not have all of it.
 	ownRepair bool
 	ownMisses int
-	ownHeard  time.Time       // when a teammate was first heard during this repair
 	ctx       context.Context // the current session's
 
 	// Shared files (files.go).
@@ -159,9 +158,15 @@ type Peer struct {
 	indexAt   time.Time // when an index page last arrived
 	// While rejoining (reopen.go): the versions this computer held before
 	// the folder went away, which a teammate must have given back before
-	// room counts as caught up; and when a teammate was first heard.
-	floor        map[string]floorVer
-	rejoinHeard  time.Time
+	// room counts as caught up (reopen.go: floorMet, restoreFloor).
+	floor     map[string]*head
+	floorSeen map[string]string // path -> size and time of a disk file that did not match its floor version
+	// Time with a teammate online since the rejoin began, and since my own
+	// log's repair began (tickOnline): the waits before giving up count only
+	// that, so a teammate heard once and gone cannot end them.
+	rejoinOnline time.Duration
+	ownOnline    time.Duration
+	onlineTick   time.Time
 	sessionStart time.Time
 
 	mu        sync.Mutex
@@ -220,9 +225,10 @@ func New(cfg Config) (*Peer, error) {
 		cfg: cfg, log: cfg.Log.With("me", dev.ID()), dev: dev, room: room, id: dev.ID(), root: root,
 		man: map[string]stored{}, pending: map[string]*pending{}, refusals: map[string]int{},
 		incoming: map[string]*incoming{}, fetches: map[string]*fetch{}, candHash: map[string]candidate{},
+		floorSeen: map[string]string{},
 	}
 	p.loadManifests()
-	var floor map[string]floorVer
+	var floor map[string]*head
 	if fresh {
 		floor = readFloor(cfg.Home, room.ID)
 		os.Remove(p.statePath())
@@ -668,7 +674,7 @@ func (p *Peer) scanOwn() bool {
 		// set aside my real log. Get mine back from one of them (onData)
 		// unless none has it.
 		if !p.ownRepair {
-			p.ownRepair, p.ownMisses, p.ownHeard = true, 0, time.Time{}
+			p.ownRepair, p.ownMisses, p.ownOnline = true, 0, 0
 			p.log.Warn("my log here is not the one I shared; getting mine back from a teammate", "here", len(b), "shared", own.m.LogLen)
 		}
 		if !p.ownGiveUp() {
@@ -697,15 +703,43 @@ const ownRepairTries = 6
 
 // ownGiveUp reports whether scanOwn should stop waiting for my log and sign
 // the one here. Teammates who never had any of my log do not count as
-// misses; if only they are online, room waits rejoinWait from when it first
-// heard one, then shares what is here, so a team where nobody has my log
-// still hears from me.
+// misses; if only they are online, room waits until teammates have been
+// online for rejoinWait in all, then shares what is here, so a team where
+// nobody has my log still hears from me. Only while a teammate is online:
+// with nobody to ask, there is nothing to give up on.
 func (p *Peer) ownGiveUp() bool {
-	if p.ownHeard.IsZero() {
-		return false // nobody heard yet: nothing to give up on
+	if !p.teammateOnline() {
+		return false
 	}
-	waited := time.Since(p.ownHeard)
-	return p.ownMisses >= ownRepairTries && waited >= 12*p.cfg.AnnounceEvery || waited >= p.rejoinWait()
+	return p.ownMisses >= ownRepairTries && p.ownOnline >= 12*p.cfg.AnnounceEvery || p.ownOnline >= p.rejoinWait()
+}
+
+// teammateOnline reports whether a teammate has been heard from lately (as
+// status counts them online).
+func (p *Peer) teammateOnline() bool {
+	for _, t := range p.heard {
+		if time.Since(t) < 3*p.cfg.AnnounceEvery {
+			return true
+		}
+	}
+	return false
+}
+
+// tickOnline adds the time since it last ran to the waits that count time
+// with a teammate online. A long gap (a laptop asleep) counts as one scan.
+func (p *Peer) tickOnline() {
+	now := time.Now()
+	d := min(now.Sub(p.onlineTick), 2*p.cfg.ScanEvery)
+	p.onlineTick = now
+	if d <= 0 || !p.teammateOnline() {
+		return
+	}
+	if p.rejoining && !p.synced {
+		p.rejoinOnline += d
+	}
+	if p.ownRepair {
+		p.ownOnline += d
+	}
 }
 
 // rejoinWait is how long a folder that came back, or a log of mine that is
@@ -869,14 +903,8 @@ func (p *Peer) onHave(ctx context.Context, src uint64, msg wire.Msg) {
 		p.askedIdx[src] = time.Now()
 		p.send(ctx, src, wire.Msg{T: "want-index"})
 	}
-	if p.rejoining && !p.synced && p.rejoinHeard.IsZero() {
-		p.rejoinHeard = time.Now()
-	}
 	if p.ownRepair && !p.away {
 		own := p.man[p.id]
-		if p.ownHeard.IsZero() {
-			p.ownHeard = time.Now()
-		}
 		switch {
 		case msg.Held[p.id] == 0:
 			// Never had any of my log (a newcomer, a teammate whose folder

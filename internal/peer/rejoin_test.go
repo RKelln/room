@@ -96,8 +96,8 @@ func TestRejoinEmptyTeammate(t *testing.T) {
 }
 
 // When every teammate online has no files, and the ones who had them never
-// come back, the hold does not last forever: after rejoinWait from the first
-// empty teammate heard, the copy here is shared, and so is the log here.
+// come back, the hold does not last forever: once teammates have been online
+// for rejoinWait, the copy here is shared, and so is the log here.
 func TestRejoinAllEmptyTeamDoesNotHang(t *testing.T) {
 	r := startRelay(t, "", nil)
 	fast := func(c *Config) { c.AnnounceEvery = 40 * time.Millisecond } // rejoinWait 4.8s
@@ -109,8 +109,11 @@ func TestRejoinAllEmptyTeamDoesNotHang(t *testing.T) {
 	time.Sleep(200 * time.Millisecond)
 	saved := filepath.Join(t.TempDir(), "saved")
 	copyTree(t, a.dir, saved)
+	b.write(t, "notes.md", "ben's newer notes") // so the copy here differs from what ana had
 	a.say(t, "line two by ana, after the copy")
-	waitFor(t, "line two on ben", func() bool { return strings.Contains(b.read(a.ID()), "line two by ana") })
+	waitFor(t, "line two on ben, ben's notes on ana", func() bool {
+		return strings.Contains(b.read(a.ID()), "line two by ana") && a.has("notes.md", "ben's newer notes")
+	})
 	time.Sleep(200 * time.Millisecond)
 	b.stop() // and never comes back
 
@@ -223,5 +226,104 @@ func TestStatusRejoinAndBlocked(t *testing.T) {
 		if !strings.Contains(out, want) {
 			t.Errorf("status lacks %q:\n%s", want, out)
 		}
+	}
+}
+
+// The fallback counts only time with a teammate online, and fires only while
+// one is: a newcomer heard briefly, then nobody, must not end the hold.
+func TestRejoinFallbackNeedsSomeoneOnline(t *testing.T) {
+	r := startRelay(t, "", nil)
+	fast := func(c *Config) { c.AnnounceEvery = 40 * time.Millisecond } // rejoinWait 4.8s
+	baseB := t.TempDir()
+	a := startPeer(t, "ana", testCode, r.url(), fast)
+	b := startPeerAt(t, baseB, "ben", testCode, r.url())
+	a.write(t, "notes.md", "old")
+	waitFor(t, "on ben", func() bool { return b.has("notes.md", "old") })
+	time.Sleep(300 * time.Millisecond)
+	saved := filepath.Join(t.TempDir(), "saved")
+	copyTree(t, a.dir, saved)
+	b.write(t, "notes.md", "ben newer")
+	waitFor(t, "on ana", func() bool { return a.has("notes.md", "ben newer") })
+	time.Sleep(300 * time.Millisecond)
+	b.stop()
+	emptyDir(t, a.dir)
+	waitFor(t, "ana away", func() bool { return a.FileError() == LogMissing })
+	copyTree(t, saved, a.dir)
+	waitFor(t, "ana holding", func() bool { return readLiveAt(a.cfg.Home).Rejoining })
+	c := startPeer(t, "cat", testCode, r.url())
+	time.Sleep(500 * time.Millisecond)
+	c.stop()                    // a newcomer, heard, gone
+	time.Sleep(7 * time.Second) // well past rejoinWait
+	if !readLiveAt(a.cfg.Home).Rejoining {
+		t.Fatal("the hold ended with nobody online")
+	}
+	b2 := startPeerAt(t, baseB, "ben", testCode, r.url())
+	back := time.Now()
+	waitFor(t, "ana caught up", func() bool { return caughtUp(a, back) })
+	time.Sleep(500 * time.Millisecond)
+	if !b2.has("notes.md", "ben newer") || !a.has("notes.md", "ben newer") {
+		s, _ := b2.file("notes.md")
+		t.Errorf("ben's newer edit was undone: %q", s)
+	}
+}
+
+// A version only this computer had (the teammate was offline when it was
+// made) comes back unchanged with the folder: it is mine and the newest, not
+// an old copy. It stays in place, the hold ends without waiting out the
+// fallback, and the teammate gets it, not an "out of date" note.
+func TestRejoinKeepsMyUnsharedVersion(t *testing.T) {
+	r := startRelay(t, "", nil)
+	fast := func(c *Config) { c.AnnounceEvery = 40 * time.Millisecond } // rejoinWait 4.8s
+	baseB := t.TempDir()
+	a := startPeer(t, "ana", testCode, r.url(), fast)
+	b := startPeerAt(t, baseB, "ben", testCode, r.url())
+	a.write(t, "notes.md", "v1")
+	waitFor(t, "v1 on ben", func() bool { return b.has("notes.md", "v1") })
+	time.Sleep(300 * time.Millisecond)
+	b.stop()
+	a.write(t, "notes.md", "v2 only ana has")
+	time.Sleep(500 * time.Millisecond)
+	saved := filepath.Join(t.TempDir(), "saved")
+	copyTree(t, a.dir, saved)
+	emptyDir(t, a.dir)
+	waitFor(t, "ana away", func() bool { return a.FileError() == LogMissing })
+	copyTree(t, saved, a.dir)
+	waitFor(t, "ana holding", func() bool { return readLiveAt(a.cfg.Home).Rejoining })
+	b2 := startPeerAt(t, baseB, "ben", testCode, r.url())
+	start := time.Now()
+	waitLong(t, 3*time.Second, "the hold ends well before the fallback", func() bool { return caughtUp(a, start) })
+	waitFor(t, "v2 on ben", func() bool { return b2.has("notes.md", "v2 only ana has") })
+	time.Sleep(500 * time.Millisecond)
+	if !a.has("notes.md", "v2 only ana has") {
+		s, _ := a.file("notes.md")
+		t.Errorf("ana's own newest version was replaced: %q", s)
+	}
+	if l := a.read(a.ID()); strings.Contains(l, "out of date") || strings.Contains(l, "collision") {
+		t.Errorf("ana's log reports her own newest version as set aside:\n%s", l)
+	}
+	if l := b2.read(a.ID()); strings.Contains(l, "collision") {
+		t.Errorf("a collision was logged:\n%s", l)
+	}
+}
+
+// On a first join, a file already in the folder that the team also has is
+// the person's own work, not an old copy: it is a collision to merge.
+func TestFirstJoinFileIsCollisionNotOutOfDate(t *testing.T) {
+	r := startRelay(t, "", nil)
+	a := startPeer(t, "ana", testCode, r.url())
+	a.write(t, "notes.md", "ana's notes")
+	waitFor(t, "ana shares it", func() bool { return a.stateSnapshot()["notes.md"] != 0 })
+	base := t.TempDir()
+	dir := filepath.Join(base, "project", "room")
+	os.MkdirAll(dir, 0o755)
+	os.WriteFile(filepath.Join(dir, "notes.md"), []byte("cat's own notes"), 0o644)
+	c := startPeerAt(t, base, "cat", testCode, r.url())
+	waitFor(t, "cat logs it", func() bool { return strings.Contains(c.read(c.ID()), "notes.md") })
+	l := c.read(c.ID())
+	if !strings.Contains(l, "collision: room/notes.md") || strings.Contains(l, "out of date") {
+		t.Errorf("cat's log:\n%s", l)
+	}
+	if !contains(c.history("notes.md"), "cat's own notes") {
+		t.Error("cat's own notes are not in history")
 	}
 }

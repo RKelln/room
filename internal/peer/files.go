@@ -84,16 +84,10 @@ type stateFile struct {
 	Files map[string]*head `json:"files"`
 	// Rejoin: the folder came back (backFromAway) and room had not caught up
 	// with the team yet, so a restart must not share what is in it either.
-	// Floor: the versions held before it went away (Peer.floor).
-	Rejoin bool                `json:"rejoin,omitempty"`
-	Floor  map[string]floorVer `json:"floor,omitempty"`
-}
-
-// floorVer is a version by its order alone: enough to tell whether a head is
-// as new as it.
-type floorVer struct {
-	Seq    int64  `json:"seq"`
-	Author string `json:"author"`
+	// Floor: the versions held before it went away (Peer.floor), kept
+	// only while that is so.
+	Rejoin bool             `json:"rejoin,omitempty"`
+	Floor  map[string]*head `json:"floor,omitempty"`
 }
 
 // newer reports whether version a (by author aid) beats b (by bid).
@@ -138,7 +132,7 @@ func (p *Peer) loadFiles() {
 	}
 	p.rejoining = st.Rejoin
 	if st.Rejoin {
-		p.floor = st.Floor
+		p.floor = verifiedHeads(st.Floor, p.room.ID)
 	}
 }
 
@@ -147,7 +141,11 @@ func (p *Peer) saveFiles() {
 		return
 	}
 	p.saveDirty = false
-	b, err := json.Marshal(stateFile{Room: p.room.ID, Dir: p.cfg.RoomDir, Files: p.files, Rejoin: p.rejoining && !p.synced, Floor: p.floor})
+	st := stateFile{Room: p.room.ID, Dir: p.cfg.RoomDir, Files: p.files}
+	if p.rejoining && !p.synced {
+		st.Rejoin, st.Floor = true, p.floor
+	}
+	b, err := json.Marshal(st)
 	if err != nil {
 		return
 	}
@@ -217,6 +215,26 @@ func isIgnoreFile(path string) bool {
 	return b == ".gitignore" || b == ".roomignore"
 }
 
+// waitingIn counts teammates' versions still to be put in place that can
+// still arrive: ready ones, and ones a teammate heard lately holds. One
+// offered by a teammate who has since left does not hold the rejoin.
+func (p *Peer) waitingIn() int {
+	n := 0
+	for _, in := range p.incoming {
+		if in.ready {
+			n++
+			continue
+		}
+		for _, s := range in.srcs {
+			if time.Since(p.heard[s]) < 3*p.cfg.AnnounceEvery {
+				n++
+				break
+			}
+		}
+	}
+	return n
+}
+
 // canPublish holds back local changes until this process has seen the
 // team's state, so a stale copy of the folder cannot overwrite newer work.
 // After a fresh start the hold ends on its own, so the first to join can
@@ -237,18 +255,20 @@ func (p *Peer) canPublish() bool {
 		// matched ours (synced, onHave) or a teammate's index has been read
 		// and everything it offered has arrived, or was refused. A newcomer
 		// or a teammate whose folder also came back cannot end it alone.
-		if p.indexDone && len(p.incoming) == 0 && time.Since(p.indexAt) >= p.cfg.AnnounceEvery && p.floorMet() {
-			p.synced = true
+		if p.indexDone && p.waitingIn() == 0 && time.Since(p.indexAt) >= p.cfg.AnnounceEvery && p.floorMet() {
+			p.synced, p.saveDirty = true, true
 			p.log.Info("caught up with the team", "why", "index read")
 			return true
 		}
 		// Nobody online has what this computer had: maybe the whole team
-		// lost it, maybe the ones who have it are away. Wait a while for
-		// them, then share this copy rather than hold it forever. Not while
-		// a teammate's version is still waiting to be put in place (a file
+		// lost it, maybe the ones who have it are away. Once teammates have
+		// been online for rejoinWait in all, and one is online now, share
+		// this copy rather than hold it forever. With nobody online the
+		// clock stops: a newcomer heard once does not end it. Not while a
+		// teammate's version is still waiting to be put in place (a file
 		// open in another program): status names it, and the hold stays.
-		if len(p.incoming) == 0 && !p.rejoinHeard.IsZero() && time.Since(p.rejoinHeard) >= p.rejoinWait() {
-			p.synced = true
+		if p.waitingIn() == 0 && p.teammateOnline() && p.rejoinOnline >= p.rejoinWait() {
+			p.synced, p.saveDirty = true, true
 			p.log.Warn("publishing local changes", "why", "no teammate online has had what this computer had for "+p.rejoinWait().String())
 			return true
 		}
@@ -299,6 +319,10 @@ func (p *Peer) scanFiles() []wire.Envelope {
 		p.backFromAway()
 	}
 	p.away = false
+	p.tickOnline()
+	if p.rejoining && !p.synced {
+		p.restoreFloor()
+	}
 	if p.rejoining {
 		p.canPublish() // the hold can end with nothing waiting to be shared
 	}
@@ -900,6 +924,9 @@ func (p *Peer) applyReady() {
 		// for when the folder comes back. Wait for it.
 		return
 	}
+	if p.rejoining && !p.synced {
+		p.restoreFloor() // before a teammate's version can set aside what was mine
+	}
 	var ready []string
 	var oldest time.Time
 	busy := len(p.fetches) > 0
@@ -1028,7 +1055,11 @@ func (p *Peer) apply(in *incoming) error {
 			if err != nil {
 				return err
 			}
-			p.note(notice{kind: noticeStale, path: path, by: p.nameOf(in.author), kept: kept})
+			if p.rejoining {
+				p.note(notice{kind: noticeStale, path: path, by: p.nameOf(in.author), kept: kept})
+			} else {
+				p.collision(path, p.nameOf(in.author), kept, false) // a first join: the file here was the person's own
+			}
 			present = false
 		}
 	}

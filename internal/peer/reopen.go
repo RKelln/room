@@ -15,6 +15,7 @@ package peer
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -90,11 +91,12 @@ func (p *Peer) reopenIfReplaced() bool {
 // different from, what I last shared, and gets mine back from a teammate.
 func (p *Peer) backFromAway() {
 	p.floor = addFloor(p.floor, p.files)
+	p.floorSeen = map[string]string{}
 	p.files = map[string]*head{}
 	p.filesChanged()
 	p.rejoining = true
 	p.synced = false
-	p.indexDone, p.rejoinHeard = false, time.Time{}
+	p.indexDone, p.rejoinOnline = false, 0
 	p.askedIdx = map[uint64]time.Time{}
 	p.sessionStart = time.Now()
 	p.candHash = map[string]candidate{}
@@ -135,7 +137,11 @@ func ForgetFolder(home, code, roomDir string) (rejoin bool, err error) {
 	if err != nil {
 		return false, err
 	}
-	return true, os.WriteFile(path, b, 0o600)
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, b, 0o600); err != nil {
+		return false, err
+	}
+	return true, os.Rename(tmp, path)
 }
 
 // knowsRoom reports whether home holds a verified manifest for room: this
@@ -159,22 +165,36 @@ func knowsRoom(home string, room *keys.Room) bool {
 }
 
 // addFloor adds heads to floor, keeping the newer version of each path.
-func addFloor(floor map[string]floorVer, heads map[string]*head) map[string]floorVer {
+func addFloor(floor, heads map[string]*head) map[string]*head {
 	if floor == nil {
-		floor = map[string]floorVer{}
+		floor = map[string]*head{}
 	}
 	for path, h := range heads {
-		f, ok := floor[path]
-		if !ok || newer(h.v, h.author, wire.FileVer{Seq: f.Seq}, f.Author) {
-			floor[path] = floorVer{Seq: h.v.Seq, Author: h.author}
+		if f := floor[path]; f == nil || newer(h.v, h.author, f.v, f.author) {
+			floor[path] = &head{Env: h.Env, v: h.v, author: h.author}
 		}
 	}
 	return floor
 }
 
+// verifiedHeads keeps the heads whose signed version checks out for room.
+func verifiedHeads(hs map[string]*head, roomID string) map[string]*head {
+	out := map[string]*head{}
+	for path, h := range hs {
+		if h == nil {
+			continue
+		}
+		if v, id, err := wire.VerifyFileVer(h.Env, roomID); err == nil && v.Path == path {
+			out[path] = &head{Env: h.Env, v: v, author: id}
+		}
+	}
+	return out
+}
+
 // readFloor is the floor for a folder starting over: the heads in the saved
-// state, with any floor it already carried, before the state is forgotten.
-func readFloor(home, roomID string) map[string]floorVer {
+// state, with the floor it carried if it was still rejoining, before the
+// state is forgotten.
+func readFloor(home, roomID string) map[string]*head {
 	b, err := os.ReadFile(filepath.Join(home, "state.json"))
 	if err != nil {
 		return nil
@@ -183,20 +203,11 @@ func readFloor(home, roomID string) map[string]floorVer {
 	if json.Unmarshal(b, &st) != nil || st.Room != roomID {
 		return nil
 	}
-	heads := map[string]*head{}
-	for path, h := range st.Files {
-		if h == nil {
-			continue
-		}
-		if v, id, err := wire.VerifyFileVer(h.Env, roomID); err == nil && v.Path == path {
-			heads[path] = &head{v: v, author: id}
-		}
+	var floor map[string]*head
+	if st.Rejoin {
+		floor = verifiedHeads(st.Floor, roomID)
 	}
-	floor := map[string]floorVer{}
-	for path, f := range st.Floor {
-		floor[path] = f
-	}
-	return addFloor(floor, heads)
+	return addFloor(floor, verifiedHeads(st.Files, roomID))
 }
 
 // floorMet reports whether every version this computer held before the
@@ -204,9 +215,54 @@ func readFloor(home, roomID string) map[string]floorVer {
 func (p *Peer) floorMet() bool {
 	for path, f := range p.floor {
 		h := p.files[path]
-		if h == nil || newer(wire.FileVer{Seq: f.Seq}, f.Author, h.v, h.author) {
+		if h == nil || newer(f.v, f.author, h.v, h.author) {
 			return false
 		}
 	}
 	return true
+}
+
+// restoreFloor takes back, as heads, the versions this computer held before
+// the folder went away whose content is on disk unchanged (or, for a
+// delete, still absent). Such a file is not an old copy: it is what this
+// computer last knew, and it may be a version of mine no teammate has yet.
+// Only files that differ wait for the team; a teammate's version that comes
+// in is then applied over the restored head as any other. Run before each
+// scan and apply while rejoining; a file is hashed again only when its size
+// or time changed.
+func (p *Peer) restoreFloor() {
+	changed := false
+	for path, f := range p.floor {
+		if h := p.files[path]; h != nil && !newer(f.v, f.author, h.v, h.author) {
+			continue // already as new
+		}
+		fi, err := p.root.Lstat(path)
+		if f.v.Deleted {
+			if errors.Is(err, fs.ErrNotExist) && p.files[path] == nil {
+				p.setHead(f.Env, f.v, f.author)
+				changed = true
+			}
+			continue
+		}
+		if err != nil || !fi.Mode().IsRegular() || fi.Size() != f.v.Size {
+			continue
+		}
+		key := fmt.Sprintf("%d %d", fi.Size(), fi.ModTime().UnixNano())
+		if p.floorSeen[path] == key {
+			continue
+		}
+		sha, err := p.hashFile(path)
+		if err != nil {
+			continue
+		}
+		if sha != f.v.SHA {
+			p.floorSeen[path] = key
+			continue
+		}
+		p.setHead(f.Env, f.v, f.author)
+		changed = true
+	}
+	if changed {
+		p.filesChanged()
+	}
 }
